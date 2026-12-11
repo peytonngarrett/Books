@@ -1,0 +1,106 @@
+using Books;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.PropertyNamingPolicy = BookJson.Options.PropertyNamingPolicy;
+    options.SerializerOptions.PropertyNameCaseInsensitive = true;
+    options.SerializerOptions.WriteIndented = true;
+    options.SerializerOptions.DefaultIgnoreCondition = BookJson.Options.DefaultIgnoreCondition;
+    options.SerializerOptions.NumberHandling = BookJson.Options.NumberHandling;
+    options.SerializerOptions.Encoder = BookJson.Options.Encoder;
+});
+builder.Services.AddSingleton<BookStore>();
+
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseDeveloperExceptionPage();
+}
+else
+{
+    app.UseExceptionHandler(errors =>
+    {
+        errors.Run(async context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsJsonAsync(new { error = "Something went wrong." });
+        });
+    });
+}
+
+var store = app.Services.GetRequiredService<BookStore>();
+app.Logger.LogInformation("Shelf file {Path}", store.FilePath);
+
+app.UseDefaultFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = context =>
+    {
+        var name = context.File.Name;
+        if (name is "index.html" or "app.js" or "app.css")
+            context.Context.Response.Headers.CacheControl = "no-cache";
+    }
+});
+
+app.MapGet("/api/books", (BookStore books, CancellationToken cancellationToken) =>
+    Work(() => books.ReadAsync(cancellationToken)));
+
+app.MapPost("/api/books", async (BookBody? body, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    if (body is null) return EmptyBody();
+    return await Work(() => books.AddAsync(body, cancellationToken));
+});
+
+app.MapPut("/api/books/{id}", async (string id, BookBody? body, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    if (body is null) return EmptyBody();
+    return await Work(() => books.UpdateAsync(id, body, cancellationToken));
+});
+
+app.MapPost("/api/books/{id}/page", async (string id, PageBody? body, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    if (body is null) return EmptyBody();
+    return await Work(() => books.SetPageAsync(id, body, cancellationToken));
+});
+
+app.MapDelete("/api/books/{id}", async (string id, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    return await Work(() => books.DeleteAsync(id, cancellationToken));
+});
+
+app.MapFallbackToFile("index.html");
+app.Run();
+
+static async Task<IResult> Work(Func<Task<ShelfView>> action)
+{
+    try
+    {
+        return Results.Json(await action(), BookJson.Options);
+    }
+    catch (BookFileException ex)
+    {
+        return Results.Json(new { error = ex.Message }, BookJson.Options, statusCode: ex.Status);
+    }
+}
+
+static IResult EmptyBody()
+    => Results.Json(new { error = "The request was empty." }, BookJson.Options, statusCode: StatusCodes.Status400BadRequest);
+
+static IResult Forbidden()
+    => Results.Json(new { error = "Open Books on this server to save." }, BookJson.Options, statusCode: StatusCodes.Status403Forbidden);
+
+static bool SameOrigin(HttpRequest request)
+{
+    if (!request.Headers.TryGetValue("Origin", out var origin) || string.IsNullOrWhiteSpace(origin))
+        return true;
+    if (!Uri.TryCreate(origin.ToString(), UriKind.Absolute, out var uri))
+        return false;
+    return string.Equals(uri.Host, request.Host.Host, StringComparison.OrdinalIgnoreCase);
+}

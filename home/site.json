@@ -1,0 +1,12 @@
+{
+  "id": "books",
+  "name": "Books",
+  "summary": "A shelf for books you want, books waiting, books you are reading, and books you finished. Each one keeps its page count and the page you are on.",
+  "port": 8084,
+  "changelog": [
+    {
+      "date": "2026-12-10",
+      "summary": "A shelf with Want, To Read, Reading, and Done. Progress is the page you are on out of the book's page count."
+    }
+  ]
+}

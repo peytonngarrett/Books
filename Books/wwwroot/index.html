@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#12324d" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Books" />
+    <title>Books</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+    <div class="page">
+        <header class="app-header">
+            <a class="brand" href="/">Books</a>
+            <p class="sync" id="status" aria-live="polite">Loading…</p>
+        </header>
+        <main>
+            <article class="content" id="app"></article>
+        </main>
+    </div>
+    <dialog class="sheet" id="sheet" aria-labelledby="book-heading">
+        <form class="sheet-form" id="book-form">
+            <div class="sheet-head">
+                <h2 id="book-heading">Add a book</h2>
+                <button class="close-x" type="button" data-close aria-label="Close">×</button>
+            </div>
+            <label class="field">
+                <span class="field-label">Title</span>
+                <input id="book-title" name="title" maxlength="200" required autocomplete="off" />
+            </label>
+            <label class="field">
+                <span class="field-label">Author</span>
+                <input id="book-author" name="author" maxlength="200" autocomplete="off" placeholder="Optional" />
+            </label>
+            <label class="field">
+                <span class="field-label">Status</span>
+                <select id="book-status" name="status">
+                    <option value="want">Want</option>
+                    <option value="to-read">To Read</option>
+                    <option value="reading">Reading</option>
+                    <option value="done">Done</option>
+                </select>
+            </label>
+            <div class="split-fields">
+                <label class="field">
+                    <span class="field-label">Page count</span>
+                    <input id="book-pages" name="pages" type="number" inputmode="numeric" min="0" max="20000" placeholder="0" />
+                </label>
+                <label class="field">
+                    <span class="field-label">Current page</span>
+                    <input id="book-page" name="page" type="number" inputmode="numeric" min="0" max="20000" placeholder="0" />
+                </label>
+            </div>
+            <p class="hint">Progress is the page you are on, out of the page count. Marking a book Done fills that count. Set an earlier page to move it back to Reading.</p>
+            <p class="form-error" id="form-error" hidden></p>
+            <div class="actions">
+                <button class="primary" id="book-save" type="submit">Add</button>
+                <button class="danger" id="book-delete" type="button" hidden>Remove</button>
+            </div>
+        </form>
+    </dialog>
+    <script src="app.js"></script>
+</body>
+</html>

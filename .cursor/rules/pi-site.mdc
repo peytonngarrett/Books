@@ -1,0 +1,34 @@
+---
+description: Deploy this site to the home Pi and update the Home page catalog
+alwaysApply: true
+---
+
+# Pi site
+
+The Pi is `pi@192.168.4.121`. Deploy with `D:\Coding\pi_scripts\deploy.cmd`, not `deploy.ps1`. This PC blocks scripts; the cmd file bypasses that policy.
+
+```powershell
+D:\Coding\pi_scripts\deploy.cmd -SiteName <id> -Port <port> -Project <csproj>
+```
+
+`<id>` is the lowercase service name. Time Capsule is `timecapsule` on port **8080** and needs `-DataDir /mnt/timecapsule`. Home is `home` on port **8088** and needs `-DataDir /var/lib/home-sites`. Wrappers: `D:\Coding\pi_scripts\examples\timecapsule.cmd` and `examples\home.cmd`.
+
+Keep `home/site.json` at the repo root. `id` matches `<id>`, `port` matches `-Port`, and `summary` is one or two sentences. `changelog` is newest first. Each entry has `date` (`YYYY-MM-DD`) and `summary` (one or two sentences about a change a person using the site would notice). Skip refactors, dependency bumps, and deploy-only edits.
+
+The Home site is the exception: its entry is `Home/catalog/home.json`. Other files in that folder are only the first copy used when a site has never been published.
+
+`deploy.cmd` copies the catalog file to `/var/lib/home-sites/<id>.json`. The home page on port 8088 reads that folder on each request. Do not edit those files on the Pi.
+
+Copy this rule to `.cursor/rules/pi-site.mdc` in a new site repo. The source copy is `D:\Coding\pi_scripts\rules\pi-site.mdc`.
+
+Shared notes for every site live in `D:\Coding\pi_scripts\context\index.md` and at `http://192.168.4.121:8088/context`. Read the index before exploring. Propose edits there, and do not change those files until asked.
+
+## This site
+
+Books is `books` on port **8084**. The shelf file is `/var/lib/books/books.json` and needs `-DataDir /var/lib/books`.
+
+```powershell
+D:\Coding\pi_scripts\deploy.cmd -SiteName books -Port 8084 -Project D:\Coding\Books\Books\Books.csproj -RemoteDir /var/www/books -DataDir /var/lib/books
+```
+
+Wrapper: `D:\Coding\pi_scripts\examples\books.cmd`.
