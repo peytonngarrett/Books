@@ -1,9 +1,13 @@
 {
   "id": "books",
   "name": "Books",
-  "summary": "A shelf for books you want, books waiting, books you are reading, and books you finished. Each one keeps its page count and the page you are on.",
+  "summary": "A shelf for books you want, are reading, and have finished. Track pages, bookcases, progress over time, and self-study goals.",
   "port": 8084,
   "changelog": [
+    {
+      "date": "2026-12-11",
+      "summary": "Progress for pages turned and books finished, a shelf viewer for bookcases and an e-reader, self-study topics with weekly and monthly page goals, and a CSV upload with a prompt you can copy for an AI."
+    },
     {
       "date": "2026-12-10",
       "summary": "A shelf with Want, To Read, Reading, and Done. Progress is the page you are on out of the book's page count."

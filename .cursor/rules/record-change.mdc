@@ -1,0 +1,10 @@
+---
+description: Write person-visible site changes into the commonplace book
+alwaysApply: true
+---
+
+# Commonplace
+
+When you change something a person using this site would notice, follow `.cursor/skills/record-change/SKILL.md` before you finish. Skip refactors, dependency bumps, and deploy-only edits.
+
+The source of this rule is `D:\Coding\pi_scripts\rules\record-change.mdc`. The skill source is `D:\Coding\pi_scripts\skills\record-change\SKILL.md`.

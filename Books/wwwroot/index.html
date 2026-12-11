@@ -14,8 +14,11 @@
 <body>
     <div class="page">
         <header class="app-header">
-            <a class="brand" href="/">Books</a>
-            <p class="sync" id="status" aria-live="polite">Loading…</p>
+            <div class="header-bar">
+                <a class="brand" href="/">Books</a>
+                <p class="sync" id="status" aria-live="polite">Loading…</p>
+            </div>
+            <nav class="tabs" id="tabs" aria-label="Sections"></nav>
         </header>
         <main>
             <article class="content" id="app"></article>
@@ -54,11 +57,62 @@
                     <input id="book-page" name="page" type="number" inputmode="numeric" min="0" max="20000" placeholder="0" />
                 </label>
             </div>
-            <p class="hint">Progress is the page you are on, out of the page count. Marking a book Done fills that count. Set an earlier page to move it back to Reading.</p>
+            <label class="field">
+                <span class="field-label">Bookcase</span>
+                <input id="book-case" name="bookcase" maxlength="80" autocomplete="off" placeholder="Leave blank if it is not on a shelf" />
+            </label>
+            <div class="split-fields">
+                <label class="field">
+                    <span class="field-label">Shelf</span>
+                    <input id="book-shelf" name="shelf" type="number" inputmode="numeric" min="0" max="40" value="0" />
+                </label>
+                <label class="field">
+                    <span class="field-label">Position</span>
+                    <input id="book-position" name="position" type="number" inputmode="numeric" min="0" max="80" value="0" />
+                </label>
+            </div>
+            <label class="check">
+                <input id="book-ereader" type="checkbox" />
+                <span>E-reader</span>
+            </label>
+            <label class="field">
+                <span class="field-label">Study topic</span>
+                <select id="book-topic" name="topic">
+                    <option value="">None</option>
+                </select>
+            </label>
+            <p class="hint">Progress is the page you are on. Done fills the page count. Shelf 0 is the top and position 0 is the far left. Leave the bookcase blank, and leave E-reader off, for Unorganized. Add study topics on the Self Study tab.</p>
             <p class="form-error" id="form-error" hidden></p>
             <div class="actions">
                 <button class="primary" id="book-save" type="submit">Add</button>
                 <button class="danger" id="book-delete" type="button" hidden>Remove</button>
+            </div>
+        </form>
+    </dialog>
+    <dialog class="sheet" id="topic-sheet" aria-labelledby="topic-heading">
+        <form class="sheet-form" id="topic-form">
+            <div class="sheet-head">
+                <h2 id="topic-heading">Add a topic</h2>
+                <button class="close-x" type="button" data-close-topic aria-label="Close">×</button>
+            </div>
+            <label class="field">
+                <span class="field-label">Topic</span>
+                <input id="topic-name" maxlength="80" required autocomplete="off" />
+            </label>
+            <div class="goal-block">
+                <div class="group-head"><h2>Goals</h2></div>
+                <div id="goal-rows"></div>
+                <button class="text-btn add-goal" id="add-goal" type="button">Add a goal</button>
+            </div>
+            <div class="goal-block">
+                <div class="group-head"><h2>Books</h2></div>
+                <div id="topic-books" class="topic-books"></div>
+            </div>
+            <p class="hint">Weekly and monthly goals share the pages turned in the books you tag. A goal is a page target for that period.</p>
+            <p class="form-error" id="topic-error" hidden></p>
+            <div class="actions">
+                <button class="primary" id="topic-save" type="submit">Add</button>
+                <button class="danger" id="topic-delete" type="button" hidden>Remove</button>
             </div>
         </form>
     </dialog>

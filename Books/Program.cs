@@ -34,6 +34,17 @@ else
 var store = app.Services.GetRequiredService<BookStore>();
 app.Logger.LogInformation("Shelf file {Path}", store.FilePath);
 
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api"))
+            context.Response.Headers.CacheControl = "no-store";
+        return Task.CompletedTask;
+    });
+    await next();
+});
+
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions
 {
@@ -75,10 +86,49 @@ app.MapDelete("/api/books/{id}", async (string id, BookStore books, HttpRequest 
     return await Work(() => books.DeleteAsync(id, cancellationToken));
 });
 
+app.MapPost("/api/topics", async (TopicBody? body, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    if (body is null) return EmptyBody();
+    return await Work(() => books.SaveTopicAsync(null, body, cancellationToken));
+});
+
+app.MapPut("/api/topics/{id}", async (string id, TopicBody? body, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    if (body is null) return EmptyBody();
+    return await Work(() => books.SaveTopicAsync(id, body, cancellationToken));
+});
+
+app.MapDelete("/api/topics/{id}", async (string id, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    return await Work(() => books.DeleteTopicAsync(id, cancellationToken));
+});
+
+app.MapPost("/api/import", async (ImportBody? body, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    if (body is null) return EmptyBody();
+    return await Work(() => books.ImportAsync(body.Csv, cancellationToken));
+});
+
+app.MapGet("/api/import/prompt", (HttpContext context) =>
+{
+    context.Response.Headers.CacheControl = "no-cache";
+    return Results.Text(CsvBooks.Prompt, "text/plain; charset=utf-8");
+});
+
+app.MapGet("/api/stats", (string? from, string? to, string? zone, int? tz, BookStore books, CancellationToken cancellationToken) =>
+    Work(() => books.StatsAsync(from, to, zone, tz, cancellationToken)));
+
+app.MapGet("/api/study", (string? zone, int? tz, BookStore books, CancellationToken cancellationToken) =>
+    Work(() => books.StudyAsync(zone, tz, cancellationToken)));
+
 app.MapFallbackToFile("index.html");
 app.Run();
 
-static async Task<IResult> Work(Func<Task<ShelfView>> action)
+static async Task<IResult> Work<T>(Func<Task<T>> action)
 {
     try
     {

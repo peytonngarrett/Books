@@ -5,7 +5,28 @@ const statuses = [
     { id: "done", label: "Done" }
 ];
 
+const sections = [
+    { id: "shelf", label: "Shelf" },
+    { id: "progress", label: "Progress" },
+    { id: "viewer", label: "Shelf Viewer" },
+    { id: "study", label: "Self Study" },
+    { id: "upload", label: "Upload" }
+];
+
+const ranges = [
+    { id: "today", label: "Today" },
+    { id: "week", label: "This week" },
+    { id: "month", label: "This month" },
+    { id: "30", label: "30 days" },
+    { id: "year", label: "This year" },
+    { id: "all", label: "All" },
+    { id: "custom", label: "Custom" }
+];
+
+const spineColors = ["#6e3b3b", "#3e4f6e", "#245c4a", "#6b4a2a", "#4a3f6b", "#1f4e5f", "#7a3e4a", "#3f5344", "#5c4033", "#243044"];
+
 const app = document.getElementById("app");
+const tabs = document.getElementById("tabs");
 const statusNode = document.getElementById("status");
 const sheet = document.getElementById("sheet");
 const form = document.getElementById("book-form");
@@ -15,35 +36,122 @@ const authorInput = document.getElementById("book-author");
 const statusInput = document.getElementById("book-status");
 const pagesInput = document.getElementById("book-pages");
 const pageInput = document.getElementById("book-page");
+const caseInput = document.getElementById("book-case");
+const shelfInput = document.getElementById("book-shelf");
+const positionInput = document.getElementById("book-position");
+const ereaderInput = document.getElementById("book-ereader");
+const topicInput = document.getElementById("book-topic");
 const saveButton = document.getElementById("book-save");
 const deleteButton = document.getElementById("book-delete");
 const formError = document.getElementById("form-error");
+const topicSheet = document.getElementById("topic-sheet");
+const topicForm = document.getElementById("topic-form");
+const topicHeading = document.getElementById("topic-heading");
+const topicNameInput = document.getElementById("topic-name");
+const goalRows = document.getElementById("goal-rows");
+const topicBooks = document.getElementById("topic-books");
+const topicSave = document.getElementById("topic-save");
+const topicDelete = document.getElementById("topic-delete");
+const topicError = document.getElementById("topic-error");
 
-let shelf = { books: [] };
-let filter = currentFilter();
+let shelf = { books: [], topics: [] };
 let editing = null;
+let editingTopic = null;
 let deleteArmed = false;
+let topicDeleteArmed = false;
 let queue = Promise.resolve();
 let latest = 0;
 let holdRender = false;
+let keepScroll = true;
+let rangeKey = "month";
+let customFrom = "";
+let customTo = "";
+let stats = null;
+let statsKey = "";
+let statsError = "";
+let statsFlight = "";
+let statsToken = 0;
+let studyStats = null;
+let studyKey = "";
+let studyError = "";
+let studyFlight = "";
+let studyToken = 0;
+let promptText = "";
+let csvDraft = "";
+let importNote = "";
+let importError = "";
+let importErrors = [];
 
 window.addEventListener("hashchange", () => {
-    filter = currentFilter();
+    keepScroll = false;
     render();
 });
 
+tabs.addEventListener("click", (event) => {
+    const tab = event.target.closest("[data-section]");
+    if (!tab) return;
+    go(tab.dataset.section);
+});
+
 app.addEventListener("click", (event) => {
+    const sectionTab = event.target.closest("[data-section]");
+    if (sectionTab) {
+        go(sectionTab.dataset.section);
+        return;
+    }
+
     const chip = event.target.closest("[data-filter]");
     if (chip) {
-        filter = chip.dataset.filter;
-        const url = filter === "all" ? location.pathname + location.search : "#" + filter;
-        history.replaceState(null, "", url);
+        go(chip.dataset.filter === "all" ? "shelf" : chip.dataset.filter);
+        return;
+    }
+
+    const range = event.target.closest("[data-range]");
+    if (range) {
+        rangeKey = range.dataset.range;
+        if (rangeKey === "custom" && !customFrom) {
+            const today = startOfDay(new Date());
+            customFrom = ymd(addDays(today, -6));
+            customTo = ymd(today);
+        }
+        stats = null;
+        statsKey = "";
+        statsError = "";
         render();
         return;
     }
 
     if (event.target.closest("[data-add]")) {
         openAdd();
+        return;
+    }
+
+    if (event.target.closest("[data-add-topic]")) {
+        openTopic(null);
+        return;
+    }
+
+    const topicEdit = event.target.closest("[data-topic]");
+    if (topicEdit) {
+        openTopic(topicEdit.dataset.topic);
+        return;
+    }
+
+    if (event.target.closest("[data-import]")) {
+        runImport();
+        return;
+    }
+
+    if (event.target.closest("[data-copy-prompt]")) {
+        copyPrompt();
+        return;
+    }
+
+    if (event.target.closest("[data-retry-stats]")) {
+        stats = null;
+        statsKey = "";
+        statsError = "";
+        render();
         return;
     }
 
@@ -68,6 +176,11 @@ app.addEventListener("click", (event) => {
 });
 
 app.addEventListener("input", (event) => {
+    if (event.target.id === "csv-text") {
+        csvDraft = event.target.value;
+        return;
+    }
+
     const input = event.target.closest("[data-page]");
     if (!input || input.value === "") return;
     const card = input.closest("[data-id]");
@@ -82,6 +195,37 @@ app.addEventListener("input", (event) => {
 });
 
 app.addEventListener("change", (event) => {
+    if (event.target.id === "csv-file") {
+        const chosen = event.target.files && event.target.files[0];
+        if (!chosen) return;
+        if (chosen.size > 1500000) {
+            importError = "Keep the CSV under 1.5 MB.";
+            importNote = "";
+            render();
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+            csvDraft = String(reader.result || "");
+            importNote = "";
+            importError = "";
+            importErrors = [];
+            render();
+        };
+        reader.readAsText(chosen);
+        return;
+    }
+
+    if (event.target.id === "custom-from" || event.target.id === "custom-to") {
+        if (event.target.id === "custom-from") customFrom = event.target.value;
+        else customTo = event.target.value;
+        stats = null;
+        statsKey = "";
+        statsError = "";
+        render();
+        return;
+    }
+
     const input = event.target.closest("[data-page]");
     if (!input) return;
     const book = find(input.closest("[data-id]").dataset.id);
@@ -112,18 +256,24 @@ app.addEventListener("keydown", (event) => {
     input.blur();
 });
 
-app.addEventListener("wheel", (event) => {
+document.addEventListener("wheel", (event) => {
     if (event.target.matches && event.target.matches("input[type=number]")) event.target.blur();
 }, { passive: true });
 
 form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const onReader = ereaderInput.checked;
     const body = {
         title: titleInput.value,
         author: authorInput.value,
         status: statusInput.value,
         pages: pagesInput.value === "" ? 0 : Number(pagesInput.value),
-        page: pageInput.value === "" ? 0 : Number(pageInput.value)
+        page: pageInput.value === "" ? 0 : Number(pageInput.value),
+        bookcase: onReader ? "" : caseInput.value,
+        shelf: onReader ? 0 : Number(shelfInput.value || 0),
+        position: onReader ? 0 : Number(positionInput.value || 0),
+        eReader: onReader,
+        topicId: topicInput.value
     };
     try {
         showError("");
@@ -163,6 +313,9 @@ pagesInput.addEventListener("input", () => {
     else pageInput.removeAttribute("max");
 });
 
+ereaderInput.addEventListener("change", syncPlaceFields);
+caseInput.addEventListener("input", syncPlaceFields);
+
 sheet.addEventListener("click", (event) => {
     if (event.target === sheet) sheet.close();
 });
@@ -175,13 +328,94 @@ sheet.addEventListener("close", () => {
 
 document.querySelector("[data-close]").addEventListener("click", () => sheet.close());
 
+topicForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    let goals;
+    try {
+        goals = goalPayload();
+    } catch (error) {
+        showTopicError(error.message);
+        return;
+    }
+    const body = {
+        name: topicNameInput.value,
+        goals,
+        bookIds: [...topicBooks.querySelectorAll("[data-topic-book]:checked")].map((input) => input.value)
+    };
+    try {
+        showTopicError("");
+        if (editingTopic) await send("/api/topics/" + editingTopic, { method: "PUT", body });
+        else await send("/api/topics", { body });
+        topicSheet.close();
+    } catch (error) {
+        showTopicError(error.message);
+    }
+});
+
+topicDelete.addEventListener("click", async () => {
+    if (!editingTopic) return;
+    if (!topicDeleteArmed) {
+        topicDeleteArmed = true;
+        topicDelete.textContent = "Remove this topic?";
+        return;
+    }
+    try {
+        showTopicError("");
+        await send("/api/topics/" + editingTopic, { method: "DELETE" });
+        topicSheet.close();
+    } catch (error) {
+        showTopicError(error.message);
+    }
+});
+
+document.getElementById("add-goal").addEventListener("click", () => {
+    goalRows.appendChild(goalRow({ period: "week" }));
+});
+
+goalRows.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-remove-goal]");
+    if (!button) return;
+    button.closest(".goal-row").remove();
+});
+
+topicSheet.addEventListener("click", (event) => {
+    if (event.target === topicSheet) topicSheet.close();
+});
+
+topicSheet.addEventListener("close", () => {
+    topicDeleteArmed = false;
+    topicDelete.textContent = "Remove";
+    topicError.hidden = true;
+});
+
+document.querySelector("[data-close-topic]").addEventListener("click", () => topicSheet.close());
+
+function section() {
+    const hash = location.hash.replace("#", "");
+    if (hash === "progress" || hash === "viewer" || hash === "study" || hash === "upload") return hash;
+    return "shelf";
+}
+
 function currentFilter() {
     const hash = location.hash.replace("#", "");
-    return hash === "all" || statuses.some((item) => item.id === hash) ? hash : "all";
+    if (hash === "all" || hash === "shelf" || hash === "") return "all";
+    return statuses.some((item) => item.id === hash) ? hash : "all";
+}
+
+function go(hash) {
+    const next = hash && hash !== "shelf" ? "#" + hash : location.pathname + location.search;
+    const same = hash && hash !== "shelf" ? location.hash === "#" + hash : !location.hash || location.hash === "#shelf";
+    keepScroll = same;
+    history.replaceState(null, "", next);
+    render();
 }
 
 function find(id) {
-    return shelf.books.find((book) => book.id === id);
+    return (shelf.books || []).find((book) => book.id === id);
+}
+
+function findTopic(id) {
+    return (shelf.topics || []).find((topic) => topic.id === id);
 }
 
 function labelFor(status) {
@@ -225,19 +459,115 @@ function esc(value) {
     }[ch]));
 }
 
+function num(value) {
+    return Number(value || 0).toLocaleString();
+}
+
+function startOfDay(date) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function addDays(date, days) {
+    const next = new Date(date);
+    next.setDate(next.getDate() + days);
+    return next;
+}
+
+function ymd(date) {
+    const pad = (n) => String(n).padStart(2, "0");
+    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
+}
+
+function parseYmd(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
+    if (!match) return null;
+    const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    if (ymd(date) !== value) return null;
+    return date;
+}
+
+function iso(date) {
+    const pad = (n) => String(Math.abs(Math.trunc(n))).padStart(2, "0");
+    const off = -date.getTimezoneOffset();
+    const sign = off >= 0 ? "+" : "-";
+    const abs = Math.abs(off);
+    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate())
+        + "T" + pad(date.getHours()) + ":" + pad(date.getMinutes()) + ":" + pad(date.getSeconds())
+        + sign + pad(Math.floor(abs / 60)) + ":" + pad(abs % 60);
+}
+
+function timeZone() {
+    try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    } catch {
+        return "UTC";
+    }
+}
+
+function bounds() {
+    const today = startOfDay(new Date());
+    if (rangeKey === "today") return [today, addDays(today, 1)];
+    if (rangeKey === "week") {
+        const start = addDays(today, -((today.getDay() + 6) % 7));
+        return [start, addDays(start, 7)];
+    }
+    if (rangeKey === "month") return [new Date(today.getFullYear(), today.getMonth(), 1), new Date(today.getFullYear(), today.getMonth() + 1, 1)];
+    if (rangeKey === "30") return [addDays(today, -29), addDays(today, 1)];
+    if (rangeKey === "year") return [new Date(today.getFullYear(), 0, 1), new Date(today.getFullYear() + 1, 0, 1)];
+    if (rangeKey === "all") return [new Date(2000, 0, 1), addDays(today, 1)];
+    let from = parseYmd(customFrom) || addDays(today, -6);
+    let to = parseYmd(customTo) || today;
+    if (from > to) {
+        const swap = from;
+        from = to;
+        to = swap;
+    }
+    return [from, addDays(to, 1)];
+}
+
+function rangeText(from, toExclusive) {
+    const last = new Date(toExclusive.getTime() - 1);
+    const sameDay = ymd(from) === ymd(last);
+    const startText = from.toLocaleDateString(undefined, { month: "short", day: "numeric", year: from.getFullYear() === last.getFullYear() && !sameDay ? undefined : "numeric" });
+    if (sameDay) return from.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+    const endText = last.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+    return startText + " – " + endText;
+}
+
 function render() {
     if (holdRender) return;
-    const y = window.scrollY;
+    const y = keepScroll ? window.scrollY : 0;
+    keepScroll = true;
+    tabs.innerHTML = sections.map((item) => {
+        const on = item.id === section();
+        return `<button class="tab${on ? " active" : ""}" type="button" data-section="${item.id}" aria-selected="${on ? "true" : "false"}">${esc(item.label)}</button>`;
+    }).join("");
     app.innerHTML = markup();
+    const box = document.getElementById("csv-text");
+    if (box) box.value = csvDraft;
+    const prompt = document.getElementById("prompt-text");
+    if (prompt) prompt.value = promptText;
     window.scrollTo(0, y);
     refreshStatus();
+    if (section() === "progress") refreshStats();
+    if (section() === "study") refreshStudy();
 }
 
 function markup() {
+    const name = section();
+    if (name === "progress") return progressMarkup();
+    if (name === "viewer") return viewerMarkup();
+    if (name === "study") return studyMarkup();
+    if (name === "upload") return uploadMarkup();
+    return shelfMarkup();
+}
+
+function shelfMarkup() {
     const books = shelf.books || [];
+    const filter = currentFilter();
     let html = '<div class="library">';
     html += '<div class="toolbar"><button class="primary" type="button" data-add>Add a book</button></div>';
-    html += chips();
+    html += chips(filter);
     if (books.length === 0) {
         html += empty("The shelf is empty.", "Add a book, then keep the page you are on.");
     } else {
@@ -258,11 +588,10 @@ function markup() {
     return html;
 }
 
-function chips() {
+function chips(filter) {
     const books = shelf.books || [];
     let html = '<div class="chips" role="tablist" aria-label="Status">';
-    const allCount = books.length;
-    html += chip("all", "All", allCount, filter === "all");
+    html += chip("all", "All", books.length, filter === "all");
     for (const status of statuses) {
         const count = books.filter((book) => book.status === status.id).length;
         html += chip(status.id, status.label, count, filter === status.id);
@@ -272,7 +601,7 @@ function chips() {
 }
 
 function chip(id, label, count, active) {
-    return `<button class="chip${active ? " active" : ""}" type="button" role="tab" aria-selected="${active ? "true" : "false"}" data-filter="${esc(id)}">${esc(label)} ${count}</button>`;
+    return `<button class="chip${active ? " active" : ""}" type="button" data-filter="${esc(id)}" aria-selected="${active ? "true" : "false"}">${esc(label)} ${count}</button>`;
 }
 
 function empty(title, copy) {
@@ -285,6 +614,8 @@ function card(book) {
     html += '<div class="book-top"><div>';
     html += `<h3 class="book-title"><button type="button" data-edit>${esc(book.title)}</button></h3>`;
     if (book.author) html += `<p class="author">${esc(book.author)}</p>`;
+    html += placeLine(book);
+    if (book.topicName) html += `<p class="meta">${esc(book.topicName)}</p>`;
     html += '</div><div class="book-side">';
     html += `<span class="pill ${esc(book.status)}">${esc(book.statusLabel || labelFor(book.status))}</span>`;
     html += '<button class="text-btn" type="button" data-edit>Edit</button>';
@@ -306,6 +637,401 @@ function card(book) {
     return html;
 }
 
+function placeLine(book) {
+    if (book.eReader) return '<p class="meta">E-reader</p>';
+    if (!book.bookcase) return "";
+    return `<p class="meta">${esc(book.bookcase)} · shelf ${book.shelf} · position ${book.position}</p>`;
+}
+
+function progressMarkup() {
+    const books = shelf.books || [];
+    const lib = library(books);
+    const [from, to] = bounds();
+    let html = '<div class="library wide">';
+    html += '<div class="block-head"><h2>On the shelf</h2></div>';
+    html += '<div class="stats">';
+    html += stat(num(lib.total), "Books");
+    html += stat(num(lib.counts.done), "Finished");
+    html += stat(num(lib.reached), "Pages read");
+    html += stat(num(lib.left), "Pages left");
+    html += "</div>";
+    if (lib.pageCount > 0) {
+        const percent = lib.percent == null ? 0 : lib.percent;
+        html += '<div class="panel">';
+        html += `<div class="panel-line"><span>${num(lib.reached)} of ${num(lib.pageCount)} pages</span><span>${percent}%</span></div>`;
+        html += `<div class="meter" role="img" aria-label="${percent} percent of known pages"><span style="width:${percent}%"></span></div>`;
+        html += "</div>";
+    }
+    html += statusTable(books);
+    const reading = books.filter((book) => book.status === "reading" && book.pages > 0);
+    if (reading.length) {
+        html += '<div class="block-head"><h2>Reading now</h2></div>';
+        for (const book of reading) {
+            const percent = book.percent == null ? 0 : book.percent;
+            html += '<div class="panel">';
+            html += `<div class="panel-line"><span>${esc(book.title)}</span><span>${percent}%</span></div>`;
+            if (book.author) html += `<p class="meta">${esc(book.author)}</p>`;
+            html += `<div class="meter"><span style="width:${percent}%"></span></div>`;
+            html += `<p class="quiet">${num(book.page)} of ${num(book.pages)}</p>`;
+            html += "</div>";
+        }
+    }
+    html += '<div class="block-head"><h2>Over time</h2></div>';
+    html += '<p class="quiet">Pages turned counts how far you moved forward in a book. Adding a book records where you already are, and that does not land on the chart.</p>';
+    html += '<div class="chips" role="tablist" aria-label="Date range">';
+    for (const range of ranges) {
+        html += `<button class="chip${rangeKey === range.id ? " active" : ""}" type="button" data-range="${range.id}">${esc(range.label)}</button>`;
+    }
+    html += "</div>";
+    if (rangeKey === "custom") {
+        html += '<div class="dates">';
+        html += `<label class="field"><span class="field-label">From</span><input id="custom-from" type="date" value="${esc(customFrom)}" /></label>`;
+        html += `<label class="field"><span class="field-label">To</span><input id="custom-to" type="date" value="${esc(customTo)}" /></label>`;
+        html += "</div>";
+    }
+    html += `<p class="quiet">${esc(rangeText(from, to))}. Weeks start on Monday.</p>`;
+    if (statsError) {
+        html += `<p class="form-error">${esc(statsError)}</p>`;
+        html += '<button class="secondary" type="button" data-retry-stats>Try again</button>';
+    } else if (!stats) {
+        html += '<p class="quiet">Adding up the pages…</p>';
+    } else {
+        html += activityMarkup(stats);
+    }
+    html += "</div>";
+    return html;
+}
+
+function stat(value, label) {
+    return `<div class="stat"><b>${esc(value)}</b><span>${esc(label)}</span></div>`;
+}
+
+function library(books) {
+    const counts = { reading: 0, "to-read": 0, want: 0, done: 0 };
+    let pageCount = 0;
+    let reached = 0;
+    for (const book of books) {
+        if (counts[book.status] != null) counts[book.status] += 1;
+        pageCount += book.pages || 0;
+        reached += Math.min(book.page || 0, book.pages || 0);
+    }
+    return {
+        counts,
+        pageCount,
+        reached,
+        left: Math.max(0, pageCount - reached),
+        percent: pagePercent(reached, pageCount),
+        total: books.length
+    };
+}
+
+function statusTable(books) {
+    let html = '<div class="table-wrap"><table class="data"><caption class="sr">Books and pages by status</caption><thead><tr><th>Status</th><th class="num">Books</th><th class="num">Pages</th><th class="num">Read</th></tr></thead><tbody>';
+    for (const status of statuses) {
+        const group = books.filter((book) => book.status === status.id);
+        const pages = group.reduce((sum, book) => sum + (book.pages || 0), 0);
+        const read = group.reduce((sum, book) => sum + Math.min(book.page || 0, book.pages || 0), 0);
+        html += `<tr><td>${esc(status.label)}</td><td class="num">${group.length}</td><td class="num">${num(pages)}</td><td class="num">${num(read)}</td></tr>`;
+    }
+    html += "</tbody></table></div>";
+    return html;
+}
+
+function activityMarkup(report) {
+    let html = '<div class="stats">';
+    html += stat(num(report.turned), "Pages turned");
+    html += stat(num(report.finished), "Books finished");
+    html += stat(num(report.started), "Books started");
+    html += stat(num(report.activeDays), "Active days");
+    html += "</div>";
+    if (report.turned > 0) {
+        const bits = [];
+        if (report.activeDays > 0) bits.push("About " + num(report.perActiveDay) + " pages on days you read.");
+        if (report.best > 0 && report.bestLabel) bits.push("Best day was " + report.bestLabel + " with " + num(report.best) + " pages.");
+        if (bits.length) html += `<p class="quiet">${esc(bits.join(" "))}</p>`;
+        html += chart(report.series || []);
+    } else {
+        html += '<p class="quiet">No pages turned in this range.</p>';
+    }
+    const finished = (report.activity || []).filter((item) => item.finished);
+    if (finished.length) {
+        const names = finished.slice(0, 6).map((item) => item.title);
+        const extra = finished.length > 6 ? " and " + (finished.length - 6) + " more" : "";
+        html += `<p class="quiet">Finished: ${esc(names.join(", ") + extra)}.</p>`;
+    }
+    const topics = (report.topics || []).filter((item) => item.turned > 0);
+    if (topics.length) {
+        html += '<div class="table-wrap"><table class="data"><caption class="sr">Pages turned by study topic</caption><thead><tr><th>Study topic</th><th class="num">Pages turned</th></tr></thead><tbody>';
+        for (const item of topics) {
+            const topic = findTopic(item.id);
+            html += `<tr><td>${esc(topic ? topic.name : "Topic")}</td><td class="num">${num(item.turned)}</td></tr>`;
+        }
+        html += "</tbody></table></div>";
+    }
+    const rows = report.activity || [];
+    if (rows.length) {
+        html += '<div class="table-wrap"><table class="data"><caption class="sr">Books in this range</caption><thead><tr><th>Book</th><th class="num">Pages</th><th>Note</th></tr></thead><tbody>';
+        for (const item of rows) {
+            const note = item.finished ? "Finished" : item.started ? "Started" : "";
+            const who = item.author ? `<div class="meta">${esc(item.author)}</div>` : "";
+            html += `<tr><td>${esc(item.title)}${who}</td><td class="num">${num(item.turned)}</td><td>${esc(note)}</td></tr>`;
+        }
+        html += "</tbody></table></div>";
+    }
+    return html;
+}
+
+function chart(series) {
+    if (!series.length) return "";
+    const maxValue = Math.max(...series.map((point) => point.pages));
+    if (maxValue <= 0) return "";
+    const max = niceMax(maxValue);
+    const count = series.length;
+    const slot = count > 14 ? 32 : 52;
+    const width = Math.max(640, Math.round(count * slot + 64));
+    const height = 210;
+    const pad = { l: 46, r: 12, t: 16, b: 36 };
+    const innerW = width - pad.l - pad.r;
+    const innerH = height - pad.t - pad.b;
+    const gap = Math.min(8, (innerW / count) * 0.22);
+    const barW = Math.max(4, (innerW - gap * (count - 1)) / count);
+    const step = count <= 8 ? 1 : Math.ceil(count / 6);
+    let bars = "";
+    let labels = "";
+    series.forEach((point, index) => {
+        const h = (point.pages / max) * innerH;
+        const x = pad.l + index * (barW + gap);
+        const y = pad.t + innerH - h;
+        bars += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(h, 0).toFixed(1)}" rx="3"><title>${esc(point.label)}: ${point.pages} pages</title></rect>`;
+        if (index % step === 0 || index === count - 1) {
+            labels += `<text x="${(x + barW / 2).toFixed(1)}" y="${height - 12}" text-anchor="middle">${esc(point.label)}</text>`;
+        }
+    });
+    const mid = Math.round(max / 2);
+    const grid = (value) => {
+        const y = pad.t + innerH - (value / max) * innerH;
+        return `<line x1="${pad.l}" y1="${y.toFixed(1)}" x2="${width - pad.r}" y2="${y.toFixed(1)}"></line><text x="${pad.l - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end">${value}</text>`;
+    };
+    const fit = width <= 680 ? " chart-fit" : "";
+    return `<div class="chart-wrap"><svg class="${fit.trim()}" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${num(maxValue)} pages turned">${grid(0)}${mid > 0 && mid < max ? grid(mid) : ""}${grid(max)}${bars}${labels}</svg></div>`;
+}
+
+function niceMax(value) {
+    if (value <= 1) return 1;
+    const pow = 10 ** Math.floor(Math.log10(value));
+    const n = value / pow;
+    const nice = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+    return nice * pow;
+}
+
+function viewerMarkup() {
+    const books = shelf.books || [];
+    let html = '<div class="library wide">';
+    html += '<p class="quiet">Shelf 0 is the top. Position 0 is the far left. Tap a book to edit it.</p>';
+    if (!books.length) {
+        html += empty("Nothing on a bookcase yet.", "Add a book, then give it a bookcase or mark it as an e-reader.");
+        html += "</div>";
+        return html;
+    }
+    const layout = shelfGroups(books);
+    for (const item of layout.cases) html += bookcase(item);
+    if (layout.ereader.length) html += reader(layout.ereader);
+    if (layout.loose.length) html += loose(layout.loose);
+    html += "</div>";
+    return html;
+}
+
+function shelfGroups(books) {
+    const cases = new Map();
+    const ereader = [];
+    const looseBooks = [];
+    for (const book of books) {
+        if (book.eReader || book.place === "ereader") {
+            ereader.push(book);
+            continue;
+        }
+        const name = (book.bookcase || "").trim();
+        if (!name) {
+            looseBooks.push(book);
+            continue;
+        }
+        const key = name.toLocaleLowerCase();
+        if (!cases.has(key)) cases.set(key, []);
+        cases.get(key).push(book);
+    }
+    const ordered = [...cases.values()].map((list) => ({
+        name: caseLabel(list),
+        shelves: shelfRows(list)
+    })).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+    ereader.sort((a, b) => a.title.localeCompare(b.title));
+    looseBooks.sort((a, b) => a.title.localeCompare(b.title));
+    return { cases: ordered, ereader, loose: looseBooks };
+}
+
+function caseLabel(list) {
+    const counts = new Map();
+    for (const book of list) {
+        const name = book.bookcase.trim();
+        counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+}
+
+function shelfRows(list) {
+    const map = new Map();
+    let max = 0;
+    for (const book of list) {
+        const n = Number.isFinite(book.shelf) ? book.shelf : 0;
+        max = Math.max(max, n);
+        if (!map.has(n)) map.set(n, []);
+        map.get(n).push(book);
+    }
+    const rows = [];
+    if (max <= 8) {
+        for (let n = 0; n <= max; n++) rows.push({ n, books: map.get(n) || [] });
+    } else {
+        for (const n of [...map.keys()].sort((a, b) => a - b)) rows.push({ n, books: map.get(n) });
+    }
+    for (const row of rows) {
+        row.books.sort((a, b) => (a.position - b.position) || a.title.localeCompare(b.title));
+    }
+    return rows;
+}
+
+function bookcase(item) {
+    const count = item.shelves.reduce((sum, row) => sum + row.books.length, 0);
+    let html = '<section class="case">';
+    html += `<div class="viewer-head"><h2>${esc(item.name)}</h2><span class="group-count">${count}</span></div>`;
+    html += '<div class="bookcase">';
+    for (const row of item.shelves) {
+        html += '<div class="plank-face">';
+        html += `<span class="plank-index"><span class="sr">Shelf </span>${row.n}</span>`;
+        html += '<div class="spines">';
+        for (const book of row.books) html += spine(book);
+        html += "</div></div>";
+    }
+    html += "</div></section>";
+    return html;
+}
+
+function spine(book) {
+    const pages = book.pages || 0;
+    const width = pages <= 0 ? 2.35 : Math.min(3.25, 1.9 + pages / 650);
+    const size = Math.min(0.8, 7.6 / (Math.max((book.title || "").length, 1) * 0.55));
+    const label = [book.title, book.author, book.bookcase ? "shelf " + book.shelf + ", position " + book.position : ""].filter(Boolean).join(", ");
+    return `<button class="spine" type="button" data-id="${esc(book.id)}" data-edit aria-label="${esc(label)}" style="width:${width.toFixed(2)}rem;font-size:${size.toFixed(2)}rem;background-color:${spineColor(book.id)}">${esc(book.title)}</button>`;
+}
+
+function spineColor(id) {
+    let n = 0;
+    for (const ch of String(id)) n = (n + ch.charCodeAt(0)) % spineColors.length;
+    return spineColors[n];
+}
+
+function reader(books) {
+    let html = '<section class="case">';
+    html += `<div class="viewer-head"><h2>E-Reader</h2><span class="group-count">${books.length}</span></div>`;
+    html += '<div class="reader"><div class="reader-screen"><div class="reader-top"><span>Library</span><span>' + books.length + "</span></div>";
+    for (const book of books) {
+        const percent = book.pages > 0 && book.percent != null ? book.percent + "%" : "";
+        html += `<button class="reader-book" type="button" data-id="${esc(book.id)}" data-edit>`;
+        html += `<strong>${esc(book.title)}</strong>`;
+        html += `<span>${esc(book.author || "E-reader")}${percent ? " · " + percent : ""}</span>`;
+        html += "</button>";
+    }
+    html += "</div></div></section>";
+    return html;
+}
+
+function loose(books) {
+    let html = '<section class="case">';
+    html += `<div class="viewer-head"><h2>Unorganized</h2><span class="group-count">${books.length}</span></div>`;
+    html += '<div class="loose">';
+    for (const book of books) html += spine(book);
+    html += "</div></section>";
+    return html;
+}
+
+function studyMarkup() {
+    const topics = shelf.topics || [];
+    let html = '<div class="library study">';
+    html += '<div class="toolbar"><button class="primary" type="button" data-add-topic>Add a topic</button></div>';
+    html += '<p class="quiet">Goals count pages turned in the books tagged to that topic. Weeks run Monday through Sunday.</p>';
+    if (studyStats) {
+        html += `<p class="quiet">This week · ${esc(studyStats.weekLabel || "")}<br>This month · ${esc(studyStats.monthLabel || "")}</p>`;
+    }
+    if (studyError) html += `<p class="form-error">${esc(studyError)}</p>`;
+    if (!topics.length) {
+        html += empty("No study topics yet.", "Add a topic, set a weekly or monthly page goal, and tag a book.");
+    }
+    for (const topic of topics) {
+        const weekRead = studyStats ? turnedFor(studyStats.week, topic.id) : null;
+        const monthRead = studyStats ? turnedFor(studyStats.month, topic.id) : null;
+        html += '<article class="topic-card">';
+        html += '<div class="book-top"><div>';
+        html += `<h3>${esc(topic.name)}</h3>`;
+        html += `<p class="meta">${topic.books === 1 ? "1 book" : topic.books + " books"}</p>`;
+        html += '</div><button class="text-btn" type="button" data-topic="' + esc(topic.id) + '">Edit</button></div>';
+        html += '<div class="block-head"><h2>This week</h2></div>';
+        html += goalList((topic.goals || []).filter((goal) => goal.period === "week"), weekRead, "No weekly goal yet.");
+        html += '<div class="block-head"><h2>This month</h2></div>';
+        html += goalList((topic.goals || []).filter((goal) => goal.period === "month"), monthRead, "No monthly goal yet.");
+        const tagged = (shelf.books || []).filter((book) => book.topicId === topic.id);
+        if (tagged.length) {
+            html += '<p class="tagged">';
+            html += tagged.map((book) => `<button class="text-btn" type="button" data-id="${esc(book.id)}" data-edit>${esc(book.title)}</button>`).join(", ");
+            html += "</p>";
+        }
+        html += "</article>";
+    }
+    html += "</div>";
+    return html;
+}
+
+function goalList(goals, read, fallback) {
+    if (!goals.length) return `<p class="quiet">${esc(fallback)}</p>`;
+    let html = "";
+    for (const goal of goals) {
+        const amount = read == null ? "…" : num(read);
+        const width = read == null || goal.pages <= 0 ? 0 : Math.max(0, Math.min(100, Math.round((read * 100) / goal.pages)));
+        const met = read != null && read >= goal.pages;
+        html += '<div class="goal">';
+        html += `<div class="goal-label"><span>${esc(goal.note || goal.pages + " pages")}</span><span>${amount} / ${num(goal.pages)}</span></div>`;
+        html += `<div class="meter${met ? " met" : ""}"><span style="width:${width}%"></span></div>`;
+        html += "</div>";
+    }
+    return html;
+}
+
+function turnedFor(list, id) {
+    const row = (list || []).find((item) => item.id === id);
+    return row ? row.turned : 0;
+}
+
+function uploadMarkup() {
+    let html = '<div class="library wide">';
+    html += '<div class="block-head"><h2>Upload</h2></div>';
+    html += '<p class="quiet">Bring books in from a spreadsheet. The first row is the header. A row updates a book when the title and author match one already on the shelf.</p>';
+    html += '<div class="upload-row">';
+    html += '<label class="secondary file-btn">Choose a CSV<input id="csv-file" type="file" accept=".csv,text/csv,text/plain" hidden /></label>';
+    html += "</div>";
+    html += '<textarea id="csv-text" class="csv-box" spellcheck="false" placeholder="Or paste the CSV here"></textarea>';
+    html += '<div class="toolbar"><button class="primary" type="button" data-import>Import</button></div>';
+    if (importError) html += `<p class="form-error">${esc(importError)}</p>`;
+    if (importNote) html += `<p class="import-note">${esc(importNote)}</p>`;
+    if (importErrors.length) {
+        html += '<ul class="error-list">';
+        for (const error of importErrors) html += `<li>${esc(error)}</li>`;
+        html += "</ul>";
+    }
+    html += '<div class="block-head"><h2>AI prompt</h2></div>';
+    html += '<p class="quiet">Copy this into an AI, then tell it which books to include. It should answer with a CSV in this shape.</p>';
+    html += '<div class="toolbar"><button class="secondary" type="button" data-copy-prompt>Copy AI prompt</button></div>';
+    html += '<textarea id="prompt-text" class="prompt-box" readonly spellcheck="false"></textarea>';
+    html += "</div>";
+    return html;
+}
+
 function openAdd() {
     editing = null;
     deleteArmed = false;
@@ -316,6 +1042,11 @@ function openAdd() {
     deleteButton.textContent = "Remove";
     statusInput.value = "to-read";
     pageInput.removeAttribute("max");
+    shelfInput.value = "0";
+    positionInput.value = "0";
+    ereaderInput.checked = false;
+    fillTopics("");
+    syncPlaceFields();
     showError("");
     sheet.showModal();
     titleInput.focus();
@@ -337,14 +1068,96 @@ function openEdit(id) {
     pageInput.value = book.pages > 0 || book.page > 0 ? String(book.page) : "";
     if (book.pages > 0) pageInput.max = String(book.pages);
     else pageInput.removeAttribute("max");
+    caseInput.value = book.bookcase || "";
+    shelfInput.value = String(book.shelf || 0);
+    positionInput.value = String(book.position || 0);
+    ereaderInput.checked = !!book.eReader;
+    fillTopics(book.topicId);
+    syncPlaceFields();
     showError("");
     sheet.showModal();
     titleInput.focus();
 }
 
+function fillTopics(selected) {
+    const topics = shelf.topics || [];
+    topicInput.innerHTML = '<option value="">None</option>' + topics.map((topic) => `<option value="${esc(topic.id)}">${esc(topic.name)}</option>`).join("");
+    topicInput.value = selected && topics.some((topic) => topic.id === selected) ? selected : "";
+}
+
+function syncPlaceFields() {
+    const off = ereaderInput.checked;
+    caseInput.disabled = off;
+    const placed = !off && caseInput.value.trim().length > 0;
+    shelfInput.disabled = !placed;
+    positionInput.disabled = !placed;
+}
+
 function showError(message) {
     formError.hidden = !message;
     formError.textContent = message || "";
+}
+
+function openTopic(id) {
+    const topic = id ? findTopic(id) : null;
+    editingTopic = topic ? topic.id : null;
+    topicDeleteArmed = false;
+    topicHeading.textContent = topic ? "Edit topic" : "Add a topic";
+    topicSave.textContent = topic ? "Save" : "Add";
+    topicDelete.hidden = !topic;
+    topicDelete.textContent = "Remove";
+    topicNameInput.value = topic ? topic.name : "";
+    goalRows.innerHTML = "";
+    const goals = topic && topic.goals && topic.goals.length ? topic.goals : [{ period: "week" }, { period: "month" }];
+    for (const goal of goals) goalRows.appendChild(goalRow(goal));
+    const books = shelf.books || [];
+    if (!books.length) {
+        topicBooks.innerHTML = '<p class="quiet">Add a book first, then tag it here or from the book.</p>';
+    } else {
+        topicBooks.innerHTML = books.map((book) => {
+            const checked = topic && book.topicId === topic.id ? " checked" : "";
+            const author = book.author ? `<small>${esc(book.author)}</small>` : "";
+            return `<label><input data-topic-book type="checkbox" value="${esc(book.id)}"${checked} /><span>${esc(book.title)}${author}</span></label>`;
+        }).join("");
+    }
+    showTopicError("");
+    topicSheet.showModal();
+    topicNameInput.focus();
+}
+
+function goalRow(goal) {
+    const row = document.createElement("div");
+    row.className = "goal-row";
+    if (goal.id) row.dataset.goalId = goal.id;
+    const period = goal.period === "month" ? "month" : "week";
+    row.innerHTML = `<select data-goal-period aria-label="Period"><option value="week"${period === "week" ? " selected" : ""}>Week</option><option value="month"${period === "month" ? " selected" : ""}>Month</option></select>`
+        + `<input data-goal-pages type="number" inputmode="numeric" min="1" max="100000" placeholder="Pages" aria-label="Pages" value="${goal.pages ? esc(String(goal.pages)) : ""}" />`
+        + `<input data-goal-note maxlength="120" placeholder="Note, optional" aria-label="Note" value="${esc(goal.note || "")}" />`
+        + '<button class="icon-btn" type="button" data-remove-goal aria-label="Remove goal">×</button>';
+    return row;
+}
+
+function goalPayload() {
+    const goals = [];
+    for (const row of goalRows.querySelectorAll(".goal-row")) {
+        const pagesText = row.querySelector("[data-goal-pages]").value.trim();
+        const note = row.querySelector("[data-goal-note]").value.trim();
+        if (!pagesText && !note) continue;
+        const pages = Number(pagesText);
+        if (!pagesText || !Number.isFinite(pages) || pages < 1) throw new Error("Each goal needs a page count.");
+        goals.push({
+            id: row.dataset.goalId || "",
+            period: row.querySelector("[data-goal-period]").value,
+            pages,
+            note
+        });
+    }
+    return goals;
+}
+
+function showTopicError(message) {
+    topicError.hidden = !message;
+    topicError.textContent = message || "";
 }
 
 function refreshStatus(message, isError) {
@@ -359,6 +1172,127 @@ function refreshStatus(message, isError) {
     else statusNode.textContent = books.length === 1 ? "1 book" : books.length + " books";
 }
 
+function takeShelf(data) {
+    shelf = data || { books: [], topics: [] };
+    shelf.books = shelf.books || [];
+    shelf.topics = shelf.topics || [];
+    stats = null;
+    statsKey = "";
+    statsError = "";
+    studyStats = null;
+    studyKey = "";
+    studyError = "";
+}
+
+function statsUrl() {
+    const [from, to] = bounds();
+    const tz = -new Date().getTimezoneOffset();
+    return "/api/stats?from=" + encodeURIComponent(iso(from))
+        + "&to=" + encodeURIComponent(iso(to))
+        + "&zone=" + encodeURIComponent(timeZone())
+        + "&tz=" + encodeURIComponent(String(tz))
+        + "&shelf=" + encodeURIComponent(shelf.updatedAt || "");
+}
+
+async function refreshStats() {
+    if (section() !== "progress") return;
+    const key = statsUrl();
+    if (statsKey === key && (stats || statsError)) return;
+    if (statsFlight === key) return;
+    statsFlight = key;
+    const token = ++statsToken;
+    try {
+        const response = await fetch(key, { cache: "no-store", headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (token !== statsToken) return;
+        if (!response.ok) throw new Error(data.error || "Could not add up the pages.");
+        stats = data;
+        statsError = "";
+        statsKey = key;
+    } catch (error) {
+        if (token !== statsToken) return;
+        stats = null;
+        statsError = error.message || "Could not add up the pages.";
+        statsKey = key;
+    } finally {
+        if (statsFlight === key) statsFlight = "";
+    }
+    if (token === statsToken && section() === "progress") render();
+}
+
+async function refreshStudy() {
+    if (section() !== "study") return;
+    const key = (shelf.updatedAt || "none") + "|" + timeZone();
+    if (studyKey === key && (studyStats || studyError)) return;
+    if (studyFlight === key) return;
+    studyFlight = key;
+    const token = ++studyToken;
+    const tz = -new Date().getTimezoneOffset();
+    try {
+        const response = await fetch("/api/study?zone=" + encodeURIComponent(timeZone()) + "&tz=" + encodeURIComponent(String(tz)), { cache: "no-store", headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (token !== studyToken) return;
+        if (!response.ok) throw new Error(data.error || "Could not load study goals.");
+        studyStats = data;
+        studyError = "";
+        studyKey = key;
+    } catch (error) {
+        if (token !== studyToken) return;
+        studyStats = null;
+        studyError = error.message || "Could not load study goals.";
+        studyKey = key;
+    } finally {
+        if (studyFlight === key) studyFlight = "";
+    }
+    if (token === studyToken && section() === "study") render();
+}
+
+async function runImport() {
+    if (!csvDraft.trim()) {
+        importError = "Paste a CSV or choose a file.";
+        importNote = "";
+        render();
+        return;
+    }
+    try {
+        importError = "";
+        await send("/api/import", { body: { csv: csvDraft }, importing: true });
+    } catch (error) {
+        importError = error.message;
+        importNote = "";
+        render();
+    }
+}
+
+function importSummary(data) {
+    const parts = [
+        data.created === 1 ? "Added 1 book" : "Added " + (data.created || 0) + " books",
+        "updated " + (data.updated || 0)
+    ];
+    if (data.unchanged) parts.push(data.unchanged + " already on the shelf");
+    if (data.skipped) parts.push(data.skipped + " skipped");
+    return parts.join(", ") + ".";
+}
+
+async function copyPrompt() {
+    const text = promptText || (document.getElementById("prompt-text") || {}).value || "";
+    if (!text) {
+        refreshStatus("The prompt is not loaded yet.", true);
+        return;
+    }
+    try {
+        await navigator.clipboard.writeText(text);
+        refreshStatus("Prompt copied.");
+    } catch {
+        const area = document.getElementById("prompt-text");
+        if (area) {
+            area.focus();
+            area.select();
+        }
+        refreshStatus("Select the prompt and copy it.", true);
+    }
+}
+
 function send(url, options) {
     const mine = ++latest;
     const run = queue.then(() => sendNow(url, options || {}, mine));
@@ -370,30 +1304,51 @@ async function sendNow(url, options, mine) {
     refreshStatus("Saving…");
     const response = await fetch(url, {
         method: options.method || "POST",
-        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        cache: "no-store",
+        headers: {
+            Accept: "application/json",
+            ...(options.body == null ? {} : { "Content-Type": "application/json" })
+        },
         body: options.body == null ? undefined : JSON.stringify(options.body)
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-        refreshStatus(data.error || "Could not save.", true);
-        throw new Error(data.error || "Could not save.");
+        const message = data.error || "Could not save.";
+        refreshStatus(message, true);
+        throw new Error(message);
     }
-    if (mine === latest) {
-        shelf = data;
-        render();
-        refreshStatus();
+    if (mine !== latest) return data;
+    if (options.importing) {
+        takeShelf(data.shelf || { books: [], topics: [] });
+        importNote = importSummary(data);
+        importErrors = data.errors || [];
+        importError = "";
+        if (!importErrors.length) csvDraft = "";
+    } else {
+        takeShelf(data);
     }
+    render();
+    refreshStatus();
     return data;
 }
 
-fetch("/api/books", { headers: { Accept: "application/json" } })
-    .then(async (response) => {
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || "Could not load the shelf.");
+async function boot() {
+    try {
+        const [booksResponse, promptResponse] = await Promise.all([
+            fetch("/api/books", { cache: "no-store", headers: { Accept: "application/json" } }),
+            fetch("/api/import/prompt", { cache: "no-store", headers: { Accept: "text/plain" } })
+        ]);
+        const data = await booksResponse.json().catch(() => ({}));
+        if (!booksResponse.ok) throw new Error(data.error || "Could not load the shelf.");
         shelf = data;
+        shelf.books = shelf.books || [];
+        shelf.topics = shelf.topics || [];
+        if (promptResponse.ok) promptText = await promptResponse.text();
         render();
-    })
-    .catch((error) => {
+    } catch (error) {
         app.innerHTML = `<div class="library"><p class="form-error">${esc(error.message || "Could not load the shelf.")}</p></div>`;
         refreshStatus(error.message || "Could not load the shelf.", true);
-    });
+    }
+}
+
+boot();
