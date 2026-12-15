@@ -1,9 +1,17 @@
 {
   "id": "books",
   "name": "Books",
-  "summary": "A shelf for books you want, are reading, and have finished. Track pages, bookcases, progress over time, and self-study goals.",
+  "summary": "A shelf for books you want, are reading, and have finished, plus a Bible reading tracker and a vocab reminder. Track pages, bookcases, progress over time, self-study goals, Bible chapters, and words with a confidence level.",
   "port": 8084,
   "changelog": [
+    {
+      "date": "2026-12-15",
+      "summary": "A Vocab Builder tab reminds you of three words, with familiar ones showing up less often, and keeps the full list underneath."
+    },
+    {
+      "date": "2026-12-14",
+      "summary": "A Bible tab with an overview of your reading pace and a progress list for all 66 books, including chapters read, notes, and study."
+    },
     {
       "date": "2026-12-11",
       "summary": "Progress for pages turned and books finished, a shelf viewer for bookcases and an e-reader, self-study topics with weekly and monthly page goals, and a CSV upload with a prompt you can copy for an AI."

@@ -11,6 +11,8 @@ public sealed class ShelfDocument
     public List<Book> Books { get; set; } = [];
     public List<StudyTopic> Topics { get; set; } = [];
     public List<PageMark> Log { get; set; } = [];
+    public BibleDocument? Bible { get; set; }
+    public VocabDocument? Vocab { get; set; }
 }
 
 public sealed class Book

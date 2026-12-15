@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Books;
 
-public sealed class BookStore
+public sealed partial class BookStore
 {
     readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -365,6 +365,7 @@ public sealed class BookStore
         doc.Books ??= [];
         doc.Topics ??= [];
         doc.Log ??= [];
+        if (doc.Bible is not null && BibleCanon.Normalize(doc.Bible)) changed = true;
 
         foreach (var book in doc.Books)
         {
@@ -455,6 +456,7 @@ public sealed class BookStore
         var bookIds = doc.Books.Select(book => book.Id).ToHashSet(StringComparer.Ordinal);
         var removed = doc.Log.RemoveAll(mark => string.IsNullOrWhiteSpace(mark.BookId) || !bookIds.Contains(mark.BookId));
         if (removed > 0) changed = true;
+        if (NormalizeVocab(doc)) changed = true;
 
         foreach (var book in doc.Books)
         {

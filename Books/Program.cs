@@ -125,6 +125,52 @@ app.MapGet("/api/stats", (string? from, string? to, string? zone, int? tz, BookS
 app.MapGet("/api/study", (string? zone, int? tz, BookStore books, CancellationToken cancellationToken) =>
     Work(() => books.StudyAsync(zone, tz, cancellationToken)));
 
+app.MapGet("/api/bible", (string? zone, int? tz, BookStore books, CancellationToken cancellationToken) =>
+    Work(() => books.BibleAsync(zone, tz, cancellationToken)));
+
+app.MapPut("/api/bible", async (BibleSettingsBody? body, string? zone, int? tz, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    if (body is null) return EmptyBody();
+    return await Work(() => books.SaveBibleSettingsAsync(body, zone, tz, cancellationToken));
+});
+
+app.MapPut("/api/bible/{id}", async (string id, BibleBookBody? body, string? zone, int? tz, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    if (body is null) return EmptyBody();
+    return await Work(() => books.SaveBibleBookAsync(id, body, zone, tz, cancellationToken));
+});
+
+app.MapGet("/api/vocab", (string? on, BookStore books, CancellationToken cancellationToken) =>
+    Work(() => books.ListVocabAsync(on, cancellationToken)));
+
+app.MapPost("/api/vocab", async (VocabBody? body, string? on, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    if (body is null) return EmptyBody();
+    return await Work(() => books.AddVocabAsync(body, on, cancellationToken));
+});
+
+app.MapPost("/api/vocab/draw", async (VocabDrawBody? body, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    return await Work(() => books.DrawVocabAsync(body, cancellationToken));
+});
+
+app.MapPut("/api/vocab/{id}", async (string id, VocabBody? body, string? on, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    if (body is null) return EmptyBody();
+    return await Work(() => books.UpdateVocabAsync(id, body, on, cancellationToken));
+});
+
+app.MapDelete("/api/vocab/{id}", async (string id, string? on, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    return await Work(() => books.DeleteVocabAsync(id, on, cancellationToken));
+});
+
 app.MapFallbackToFile("index.html");
 app.Run();
 

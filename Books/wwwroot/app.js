@@ -10,6 +10,8 @@ const sections = [
     { id: "progress", label: "Progress" },
     { id: "viewer", label: "Shelf Viewer" },
     { id: "study", label: "Self Study" },
+    { id: "bible", label: "Bible" },
+    { id: "vocab", label: "Vocab Builder" },
     { id: "upload", label: "Upload" }
 ];
 
@@ -81,6 +83,19 @@ let csvDraft = "";
 let importNote = "";
 let importError = "";
 let importErrors = [];
+let bible = null;
+let bibleError = "";
+let biblePane = "overview";
+let bibleTestament = "all";
+let bibleFlight = false;
+let bibleToken = 0;
+let vocab = null;
+let vocabDay = "";
+let vocabError = "";
+let vocabFlight = false;
+let vocabDraft = { word: "", meaning: "", confidence: "1" };
+let vocabFormError = "";
+let vocabRemove = "";
 
 window.addEventListener("hashchange", () => {
     keepScroll = false;
@@ -155,6 +170,87 @@ app.addEventListener("click", (event) => {
         return;
     }
 
+    if (event.target.closest("[data-retry-bible]")) {
+        bible = null;
+        bibleError = "";
+        render();
+        return;
+    }
+
+    const biblePaneButton = event.target.closest("[data-bible-pane]");
+    if (biblePaneButton) {
+        biblePane = biblePaneButton.dataset.biblePane;
+        render();
+        return;
+    }
+
+    const bibleTestamentButton = event.target.closest("[data-bible-testament]");
+    if (bibleTestamentButton) {
+        bibleTestament = bibleTestamentButton.dataset.bibleTestament;
+        render();
+        return;
+    }
+
+    const bibleStep = event.target.closest("[data-bible-step]");
+    if (bibleStep) {
+        const card = bibleStep.closest("[data-bible]");
+        const book = bibleBook(card && card.dataset.bible);
+        if (!book) return;
+        const input = card.querySelector("[data-bible-current]");
+        const typed = input && input.value !== "" ? Number(input.value) : book.current;
+        const next = clampCount(Number.isFinite(typed) ? typed : book.current, book.chapters) + Number(bibleStep.dataset.bibleStep);
+        commitBibleBook(book, { current: next });
+        return;
+    }
+
+    const vocabSearchLink = event.target.closest("[data-vocab-search]");
+    if (vocabSearchLink) {
+        const card = vocabSearchLink.closest("[data-vocab]");
+        const input = card && card.querySelector("[data-vocab-word]");
+        const typed = input ? input.value.trim().replace(/\s+/g, " ") : "";
+        const entry = vocabEntry(card && card.dataset.vocab);
+        const word = typed || (entry && entry.word) || "";
+        if (word) vocabSearchLink.href = vocabSearch(word);
+    }
+
+    const vocabLevel = event.target.closest("[data-vocab-level]");
+    if (vocabLevel) {
+        const card = vocabLevel.closest("[data-vocab]");
+        const entry = vocabEntry(card && card.dataset.vocab);
+        if (!entry) return;
+        const confidence = Number(vocabLevel.dataset.vocabLevel);
+        if (entry.confidence === confidence) return;
+        commitVocab(entry.id, { confidence });
+        return;
+    }
+
+    if (event.target.closest("[data-vocab-next]")) {
+        if (!vocabFlight) drawVocab(true);
+        return;
+    }
+
+    if (event.target.closest("[data-vocab-retry]")) {
+        vocab = null;
+        vocabDay = "";
+        vocabError = "";
+        render();
+        return;
+    }
+
+    const vocabRemoveButton = event.target.closest("[data-vocab-remove]");
+    if (vocabRemoveButton) {
+        const card = vocabRemoveButton.closest("[data-vocab]");
+        const id = card && card.dataset.vocab;
+        if (!id) return;
+        if (vocabRemove !== id) {
+            vocabRemove = id;
+            render();
+            return;
+        }
+        removeVocab(id);
+        return;
+    }
+
     const edit = event.target.closest("[data-edit]");
     if (edit) {
         openEdit(edit.closest("[data-id]").dataset.id);
@@ -176,9 +272,30 @@ app.addEventListener("click", (event) => {
 });
 
 app.addEventListener("input", (event) => {
+    if (event.target.id === "vocab-word" || event.target.id === "vocab-meaning" || event.target.id === "vocab-confidence") {
+        if (event.target.id === "vocab-word") vocabDraft.word = event.target.value;
+        if (event.target.id === "vocab-meaning") vocabDraft.meaning = event.target.value;
+        if (event.target.id === "vocab-confidence") vocabDraft.confidence = event.target.value;
+        return;
+    }
+
     if (event.target.id === "csv-text") {
         csvDraft = event.target.value;
         return;
+    }
+
+    const bibleCurrent = event.target.closest("[data-bible-current]");
+    if (bibleCurrent && bibleCurrent.value !== "") {
+        const card = bibleCurrent.closest("[data-bible]");
+        const book = bibleBook(card && card.dataset.bible);
+        if (book) {
+            const current = clampCount(bibleCurrent.value, book.chapters);
+            const percent = roundAway(current * 100 / book.chapters);
+            const label = card.querySelector(".pct");
+            const bar = card.querySelector(".meter > span");
+            if (label) label.textContent = percent + "%";
+            if (bar) bar.style.width = Math.min(percent, 100) + "%";
+        }
     }
 
     const input = event.target.closest("[data-page]");
@@ -195,6 +312,21 @@ app.addEventListener("input", (event) => {
 });
 
 app.addEventListener("change", (event) => {
+    const vocabField = event.target.closest("[data-vocab-field]");
+    if (vocabField) {
+        const card = vocabField.closest("[data-vocab]");
+        const entry = vocabEntry(card && card.dataset.vocab);
+        if (!entry) return;
+        const patch = {};
+        if (vocabField.hasAttribute("data-vocab-word")) patch.word = vocabField.value;
+        if (vocabField.hasAttribute("data-vocab-meaning")) patch.meaning = vocabField.value;
+        if (vocabField.hasAttribute("data-vocab-added")) patch.added = vocabField.value;
+        if (vocabField.hasAttribute("data-vocab-appeared")) patch.appeared = vocabField.value;
+        if (vocabField.hasAttribute("data-vocab-confidence")) patch.confidence = Number(vocabField.value);
+        commitVocab(entry.id, patch, false);
+        return;
+    }
+
     if (event.target.id === "csv-file") {
         const chosen = event.target.files && event.target.files[0];
         if (!chosen) return;
@@ -213,6 +345,37 @@ app.addEventListener("change", (event) => {
             render();
         };
         reader.readAsText(chosen);
+        return;
+    }
+
+    if (event.target.id === "bible-start" || event.target.id === "bible-pace") {
+        commitBibleSettings();
+        return;
+    }
+
+    if (event.target.matches("[data-bible-notes], [data-bible-study]")) {
+        const card = event.target.closest("[data-bible]");
+        const book = bibleBook(card && card.dataset.bible);
+        if (!book) return;
+        commitBibleBook(book, event.target.matches("[data-bible-notes]")
+            ? { notes: event.target.checked }
+            : { study: event.target.checked });
+        return;
+    }
+
+    const bibleField = event.target.closest("[data-bible-current], [data-bible-starting], [data-bible-reads]");
+    if (bibleField) {
+        const card = bibleField.closest("[data-bible]");
+        const book = bibleBook(card && card.dataset.bible);
+        if (!book) return;
+        const patch = {};
+        const value = bibleField.value === "" ? 0 : Number(bibleField.value);
+        if (bibleField.hasAttribute("data-bible-current")) patch.current = value;
+        if (bibleField.hasAttribute("data-bible-starting")) patch.starting = value;
+        if (bibleField.hasAttribute("data-bible-reads")) patch.reads = value;
+        commitBibleBook(book, patch, false);
+        const saved = bibleField.hasAttribute("data-bible-reads") ? book.reads : bibleField.hasAttribute("data-bible-starting") ? book.starting : book.current;
+        bibleField.value = String(saved);
         return;
     }
 
@@ -237,11 +400,11 @@ app.addEventListener("change", (event) => {
 });
 
 app.addEventListener("focusin", (event) => {
-    if (event.target.matches("[data-page]")) holdRender = true;
+    if (editingField(event.target)) holdRender = true;
 });
 
 app.addEventListener("focusout", (event) => {
-    if (!event.target.matches("[data-page]")) return;
+    if (!editingField(event.target)) return;
     holdRender = false;
     const next = event.relatedTarget;
     if (next && app.contains(next)) return;
@@ -250,11 +413,16 @@ app.addEventListener("focusout", (event) => {
 
 app.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
-    const input = event.target.closest("[data-page]");
+    if (event.target.closest("#vocab-add")) return;
+    const input = event.target.closest("[data-page], [data-bible-field], [data-vocab-field]");
     if (!input) return;
     event.preventDefault();
     input.blur();
 });
+
+function editingField(target) {
+    return target.matches("[data-page], [data-bible-field], [data-vocab-field], #vocab-word, #vocab-meaning, #vocab-confidence");
+}
 
 document.addEventListener("wheel", (event) => {
     if (event.target.matches && event.target.matches("input[type=number]")) event.target.blur();
@@ -390,9 +558,15 @@ topicSheet.addEventListener("close", () => {
 
 document.querySelector("[data-close-topic]").addEventListener("click", () => topicSheet.close());
 
+app.addEventListener("submit", (event) => {
+    if (event.target.id !== "vocab-add") return;
+    event.preventDefault();
+    addVocabWord();
+});
+
 function section() {
     const hash = location.hash.replace("#", "");
-    if (hash === "progress" || hash === "viewer" || hash === "study" || hash === "upload") return hash;
+    if (hash === "progress" || hash === "viewer" || hash === "study" || hash === "bible" || hash === "vocab" || hash === "upload") return hash;
     return "shelf";
 }
 
@@ -551,6 +725,8 @@ function render() {
     refreshStatus();
     if (section() === "progress") refreshStats();
     if (section() === "study") refreshStudy();
+    if (section() === "bible") refreshBible();
+    if (section() === "vocab") refreshVocab();
 }
 
 function markup() {
@@ -559,6 +735,8 @@ function markup() {
     if (name === "viewer") return viewerMarkup();
     if (name === "study") return studyMarkup();
     if (name === "upload") return uploadMarkup();
+    if (name === "bible") return bibleMarkup();
+    if (name === "vocab") return vocabMarkup();
     return shelfMarkup();
 }
 
@@ -1160,6 +1338,296 @@ function showTopicError(message) {
     topicError.textContent = message || "";
 }
 
+function bibleMarkup() {
+    let html = '<div class="library bible">';
+    html += '<div class="chips" role="tablist" aria-label="Bible">';
+    html += bibleChip("data-bible-pane", "overview", "Overview", biblePane === "overview");
+    html += bibleChip("data-bible-pane", "progress", "Progress", biblePane === "progress");
+    html += "</div>";
+    if (bibleError) {
+        html += `<p class="form-error">${esc(bibleError)}</p>`;
+        html += '<button class="secondary" type="button" data-retry-bible>Try again</button>';
+    } else if (!bible) {
+        html += '<p class="quiet">Loading the Bible…</p>';
+    } else if (biblePane === "progress") {
+        html += bibleProgressMarkup();
+    } else {
+        html += bibleOverviewMarkup();
+    }
+    html += "</div>";
+    return html;
+}
+
+function bibleChip(attr, id, label, active) {
+    return `<button class="chip${active ? " active" : ""}" type="button" ${attr}="${esc(id)}" aria-selected="${active ? "true" : "false"}">${esc(label)}</button>`;
+}
+
+function bibleOverviewMarkup() {
+    const pace = paceStat(bible);
+    let html = `<p class="lead-copy">${num(bible.bookCount)} books and ${num(bible.chapters)} chapters. Set the day you start counting and how many chapters you want each day. Chapters in Starting were already read, so they stay out of the pace.</p>`;
+    html += '<div class="split-fields">';
+    html += `<label class="field"><span class="field-label">Start date</span><input id="bible-start" data-bible-field type="date" value="${esc(bible.start || "")}" /></label>`;
+    html += `<label class="field"><span class="field-label">Chapters a day</span><input id="bible-pace" data-bible-field type="number" inputmode="numeric" min="1" max="100" value="${bible.pace}" /></label>`;
+    html += "</div>";
+    html += '<div class="bible-stats">';
+    html += stat(prettyDate(bible.goalEnd), "Goal end date");
+    html += stat(pace.value, pace.label);
+    html += stat(bible.currentEnd ? prettyDate(bible.currentEnd) : "—", "Current end date");
+    html += stat(num(bible.chapters), "Chapters");
+    html += stat(num(bible.remaining), "Remaining");
+    html += stat(num(bible.read), "Chapters read");
+    html += stat(num(bible.bookCount), "Books");
+    html += stat(num(bible.booksRemaining), "Books remaining");
+    html += stat(bible.percent + "%", "Completion");
+    html += "</div>";
+    html += barBlock("Reading progress", bible.percent, "", bible.remaining < bible.chapters);
+    html += '<div class="split-bars">';
+    html += barBlock("Notes taken", bible.notesPercent, bible.notes + " of " + bible.bookCount);
+    html += barBlock("Study done", bible.studyPercent, bible.study + " of " + bible.bookCount);
+    html += "</div>";
+    return html;
+}
+
+function bibleProgressMarkup() {
+    const books = bible.books || [];
+    let html = `<p class="quiet">${esc(bible.percent + "% · " + num(bible.remaining) + " chapters left · " + num(bible.booksRemaining) + " books left")}</p>`;
+    html += '<div class="chips" role="tablist" aria-label="Testament">';
+    html += bibleChip("data-bible-testament", "all", "All", bibleTestament === "all");
+    html += bibleChip("data-bible-testament", "old", "Old Testament", bibleTestament === "old");
+    html += bibleChip("data-bible-testament", "new", "New Testament", bibleTestament === "new");
+    html += "</div>";
+    const groups = bibleTestament === "all" ? ["old", "new"] : [bibleTestament];
+    for (const testament of groups) {
+        const group = books.filter((book) => book.testament === testament);
+        if (group.length === 0) continue;
+        const chapters = group.reduce((sum, book) => sum + book.chapters, 0);
+        const current = group.reduce((sum, book) => sum + book.current, 0);
+        html += '<section class="group">';
+        html += `<div class="group-head"><h2>${testament === "old" ? "Old Testament" : "New Testament"}</h2><span class="group-count">${num(current)} / ${num(chapters)}</span></div>`;
+        for (const book of group) html += scriptureCard(book);
+        html += "</section>";
+    }
+    return html;
+}
+
+function scriptureCard(book) {
+    const done = book.percent >= 100 ? " is-done" : "";
+    const met = book.percent >= 100 ? " met" : "";
+    let html = `<article class="book scripture${done}" data-bible="${esc(book.id)}">`;
+    html += '<div class="book-top"><h3 class="book-title">' + esc(book.name) + '</h3>';
+    html += `<span class="pct">${book.percent}%</span></div>`;
+    html += `<div class="meter${met}"><span style="width:${Math.min(book.percent, 100)}%"></span></div>`;
+    html += '<div class="page-row">';
+    html += '<button class="step" type="button" data-bible-step="-1" aria-label="Previous chapter">−</button>';
+    html += `<label><span class="sr">Current chapter in ${esc(book.name)}</span><input data-bible-current data-bible-field type="number" inputmode="numeric" min="0" max="${book.chapters}" value="${book.current}" /></label>`;
+    html += `<span class="of">of ${book.chapters}</span>`;
+    html += '<button class="step" type="button" data-bible-step="1" aria-label="Next chapter">+</button>';
+    html += "</div>";
+    html += '<div class="scripture-tools">';
+    html += `<label class="mini-field"><span>Starting</span><input data-bible-starting data-bible-field type="number" inputmode="numeric" min="0" max="${book.chapters}" value="${book.starting}" aria-label="Starting chapter in ${esc(book.name)}" /></label>`;
+    html += `<label class="mini-field"><span>Times read</span><input data-bible-reads data-bible-field type="number" inputmode="numeric" min="0" max="99" value="${book.reads}" aria-label="Times read ${esc(book.name)}" /></label>`;
+    html += `<label class="check"><input data-bible-notes type="checkbox"${book.notes ? " checked" : ""} /><span>Notes</span></label>`;
+    html += `<label class="check"><input data-bible-study type="checkbox"${book.study ? " checked" : ""} /><span>Study</span></label>`;
+    html += '<span class="scripture-links">';
+    html += `<a href="${esc(book.readUrl)}" target="_blank" rel="noopener noreferrer">Read</a>`;
+    html += `<a href="${esc(book.studyUrl)}" target="_blank" rel="noopener noreferrer">Commentary</a>`;
+    html += "</span></div></article>";
+    return html;
+}
+
+function stat(value, label) {
+    return `<div class="stat"><b>${esc(value)}</b><span>${esc(label)}</span></div>`;
+}
+
+function barBlock(label, percent, detail, started) {
+    const width = Math.max(0, Math.min(percent, 100));
+    const met = percent >= 100 ? " met" : "";
+    const sliver = started && width === 0 ? " is-started" : "";
+    const extra = detail ? `<p class="meta">${esc(detail)}</p>` : "";
+    return `<section class="bar-block"><div class="block-head"><h2>${esc(label)}</h2><b>${percent}%</b></div>${extra}<div class="meter${met}"><span class="${sliver.trim()}" style="width:${width}%"></span></div></section>`;
+}
+
+function paceStat(plan) {
+    const start = parseYmd(plan.start);
+    const today = parseYmd(plan.today);
+    if (start && today && start > today) return { value: prettyDate(plan.start), label: "Counting starts" };
+    if (plan.currentPace == null) return { value: "—", label: "Current pace" };
+    const pace = plan.currentPace;
+    return { value: String(pace), label: pace === 1 ? "chapter a day" : "chapters a day" };
+}
+
+function prettyDate(value) {
+    const date = parseYmd(value);
+    if (!date) return "—";
+    return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function bibleBook(id) {
+    return ((bible && bible.books) || []).find((book) => book.id === id);
+}
+
+function commitBibleSettings() {
+    if (!bible) return;
+    const start = document.getElementById("bible-start");
+    const paceInput = document.getElementById("bible-pace");
+    let pace = clampCount(paceInput ? paceInput.value : bible.pace, 100);
+    if (pace < 1) pace = 1;
+    if (paceInput) paceInput.value = String(pace);
+    bible.start = start ? start.value : bible.start || "";
+    bible.pace = pace;
+    foldBible(bible);
+    saveBible("/api/bible", { start: bible.start, pace: bible.pace });
+}
+
+function commitBibleBook(book, patch, renderNow) {
+    if (patch.current != null) book.current = clampCount(patch.current, book.chapters);
+    if (patch.starting != null) book.starting = clampCount(patch.starting, book.chapters);
+    if (patch.reads != null) book.reads = clampCount(patch.reads, 99);
+    if (patch.notes != null) book.notes = !!patch.notes;
+    if (patch.study != null) book.study = !!patch.study;
+    book.percent = book.chapters ? roundAway(book.current * 100 / book.chapters) : 0;
+    bibleLinks(book);
+    foldBible(bible);
+    if (renderNow !== false) render();
+    saveBible("/api/bible/" + encodeURIComponent(book.id), {
+        starting: book.starting,
+        current: book.current,
+        reads: book.reads,
+        notes: !!book.notes,
+        study: !!book.study
+    });
+}
+
+function bibleLinks(book) {
+    const readChapter = book.current >= book.chapters ? 1 : book.current + 1;
+    const studyChapter = book.current <= 0 ? 1 : Math.min(book.current, book.chapters);
+    const slug = book.id === "song-of-solomon" ? "songs" : book.id.replace(/-/g, "_");
+    book.readUrl = "https://www.biblegateway.com/passage/?search=" + encodeURIComponent(book.name + " " + readChapter);
+    book.studyUrl = "https://biblehub.com/commentaries/" + slug + "/" + studyChapter + ".htm";
+}
+
+function foldBible(view) {
+    const books = view.books || [];
+    let chapters = 0;
+    let current = 0;
+    let starting = 0;
+    let notes = 0;
+    let study = 0;
+    let done = 0;
+    for (const book of books) {
+        chapters += book.chapters;
+        current += book.current;
+        starting += book.starting;
+        if (book.notes) notes += 1;
+        if (book.study) study += 1;
+        const percent = book.chapters ? roundAway(book.current * 100 / book.chapters) : 0;
+        book.percent = percent;
+        if (percent >= 100) done += 1;
+    }
+    view.chapters = chapters;
+    view.remaining = chapters - current;
+    view.read = current - starting;
+    view.bookCount = books.length;
+    view.booksRemaining = books.length - done;
+    view.percent = chapters ? roundAway(current * 100 / chapters) : 0;
+    view.notes = notes;
+    view.notesPercent = books.length ? Math.floor(notes * 100 / books.length) : 0;
+    view.study = study;
+    view.studyPercent = books.length ? Math.floor(study * 100 / books.length) : 0;
+    const today = parseYmd(view.today);
+    if (today && view.pace > 0) view.goalEnd = ymd(addDays(today, roundAway(view.remaining / view.pace)));
+    else view.goalEnd = "";
+    const start = parseYmd(view.start);
+    if (today && start) {
+        const elapsed = Math.round((today.getTime() - start.getTime()) / 86400000);
+        if (elapsed > 0) {
+            view.currentPace = roundAway(view.read / elapsed);
+            view.currentEnd = view.currentPace > 0 ? ymd(addDays(today, roundAway(view.remaining / view.currentPace))) : "";
+        } else {
+            view.currentPace = null;
+            view.currentEnd = "";
+        }
+    } else {
+        view.currentPace = null;
+        view.currentEnd = "";
+    }
+}
+
+function clampCount(value, max) {
+    const number = Math.round(Number(value));
+    if (!Number.isFinite(number) || number < 0) return 0;
+    if (number > max) return max;
+    return number;
+}
+
+function roundAway(value) {
+    const sign = value < 0 ? -1 : 1;
+    return sign * Math.round(Math.abs(value));
+}
+
+function bibleQuery(path) {
+    const tz = -new Date().getTimezoneOffset();
+    const join = path.indexOf("?") >= 0 ? "&" : "?";
+    return path + join + "zone=" + encodeURIComponent(timeZone()) + "&tz=" + encodeURIComponent(String(tz));
+}
+
+function saveBible(url, body) {
+    const mine = ++latest;
+    const run = queue.then(() => saveBibleNow(url, body, mine));
+    queue = run.then(() => {}, () => {});
+    return run;
+}
+
+async function saveBibleNow(url, body, mine) {
+    refreshStatus("Saving…");
+    try {
+        const response = await fetch(bibleQuery(url), {
+            method: "PUT",
+            cache: "no-store",
+            headers: { Accept: "application/json", "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Could not save.");
+        if (mine !== latest) return data;
+        bible = data;
+        bibleError = "";
+        render();
+        refreshStatus();
+        return data;
+    } catch (error) {
+        if (mine !== latest) return null;
+        refreshStatus(error.message || "Could not save.", true);
+        return null;
+    }
+}
+
+function refreshBible() {
+    if (section() !== "bible") return;
+    if (bible || bibleError || bibleFlight) return;
+    bibleFlight = true;
+    const token = ++bibleToken;
+    const key = bibleQuery("/api/bible");
+    fetch(key, { cache: "no-store", headers: { Accept: "application/json" } })
+        .then(async (response) => {
+            const data = await response.json().catch(() => ({}));
+            if (token !== bibleToken) return;
+            if (!response.ok) throw new Error(data.error || "Could not load the Bible.");
+            bible = data;
+            bibleError = "";
+        })
+        .catch((error) => {
+            if (token !== bibleToken) return;
+            bible = null;
+            bibleError = error.message || "Could not load the Bible.";
+        })
+        .finally(() => {
+            if (token !== bibleToken) return;
+            bibleFlight = false;
+            if (section() === "bible") render();
+        });
+}
+
 function refreshStatus(message, isError) {
     statusNode.classList.toggle("is-error", !!isError);
     if (message) {
@@ -1327,6 +1795,253 @@ async function sendNow(url, options, mine) {
     } else {
         takeShelf(data);
     }
+    render();
+    refreshStatus();
+    return data;
+}
+
+function vocabMarkup() {
+    const words = (vocab && vocab.words) || [];
+    const review = (vocab && vocab.review) || [];
+    let html = '<div class="library vocab">';
+    if (vocabError && !vocab) {
+        html += `<p class="form-error">${esc(vocabError)}</p>`;
+        html += '<button class="secondary" type="button" data-vocab-retry>Try again</button>';
+    } else if (!vocab) {
+        html += '<p class="quiet">Loading…</p>';
+    } else if (words.length === 0) {
+        html += empty("No words yet.", "Add a word. Once a few are in, three of them show up here to review.");
+    } else {
+        const line = words.length < 3
+            ? "These are all the words so far. Add more and the reminder will pick three."
+            : "Three words to refresh. Confidence runs from 1 (new) to 5 (familiar). A higher number shows up less often.";
+        html += `<p class="lead-copy">${line}</p>`;
+        for (const entry of review) html += vocabCard(entry);
+        if (words.length > 3) html += '<button class="secondary vocab-next" type="button" data-vocab-next>New words</button>';
+    }
+    if (vocab) {
+        html += '<div class="group-head"><h2>Add a word</h2></div>';
+        html += vocabAddMarkup();
+        if (words.length) html += vocabListMarkup(words);
+    }
+    html += "</div>";
+    return html;
+}
+
+function vocabCard(entry) {
+    const meaning = entry.meaning ? esc(entry.meaning) : "No meaning yet.";
+    const appeared = entry.appeared ? prettyDate(entry.appeared) : "not yet";
+    let html = `<article class="vocab-card" data-vocab="${esc(entry.id)}">`;
+    html += '<div class="vocab-card-top"><div>';
+    html += `<h3 class="vocab-word">${esc(entry.word)}</h3>`;
+    html += `<p class="vocab-meaning${entry.meaning ? "" : " is-empty"}">${meaning}</p>`;
+    html += "</div>";
+    html += `<a class="secondary vocab-search" data-vocab-search href="${esc(vocabSearch(entry.word))}" target="_blank" rel="noopener noreferrer">Search</a>`;
+    html += "</div>";
+    html += `<div class="confidence" role="group" aria-label="Confidence for ${esc(entry.word)}"><span>Confidence</span>`;
+    for (let level = 1; level <= 5; level++) {
+        const on = entry.confidence === level;
+        html += `<button type="button" data-vocab-level="${level}" class="${on ? "active" : ""}" aria-pressed="${on ? "true" : "false"}">${level}</button>`;
+    }
+    html += "</div>";
+    html += `<p class="meta">Added ${esc(prettyDate(entry.added))} · Last appeared ${esc(appeared)}</p>`;
+    html += "</article>";
+    return html;
+}
+
+function vocabAddMarkup() {
+    let html = '<form id="vocab-add" class="vocab-add">';
+    html += `<input id="vocab-word" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Word" aria-label="Word" value="${esc(vocabDraft.word)}" required />`;
+    html += `<input id="vocab-meaning" maxlength="400" autocomplete="off" placeholder="Meaning" aria-label="Meaning" value="${esc(vocabDraft.meaning)}" />`;
+    html += '<label class="vocab-confidence">Confidence<select id="vocab-confidence" aria-label="Confidence">';
+    for (let level = 1; level <= 5; level++) {
+        html += `<option value="${level}"${String(level) === String(vocabDraft.confidence) ? " selected" : ""}>${level}</option>`;
+    }
+    html += "</select></label>";
+    html += '<button class="primary" type="submit">Add</button>';
+    html += "</form>";
+    if (vocabFormError) html += `<p class="form-error">${esc(vocabFormError)}</p>`;
+    return html;
+}
+
+function vocabListMarkup(words) {
+    let html = '<section class="vocab-all">';
+    html += `<div class="group-head"><h2>All words</h2><span class="group-count">${words.length}</span></div>`;
+    for (const entry of words) html += vocabRow(entry);
+    html += "</section>";
+    return html;
+}
+
+function vocabRow(entry) {
+    const armed = vocabRemove === entry.id;
+    let html = `<article class="vocab-row" data-vocab="${esc(entry.id)}">`;
+    html += '<div class="vocab-row-grid">';
+    html += `<label class="wide">Word<input data-vocab-field data-vocab-word maxlength="80" autocomplete="off" spellcheck="false" value="${esc(entry.word)}" /></label>`;
+    html += `<label class="wide">Meaning<input data-vocab-field data-vocab-meaning maxlength="400" autocomplete="off" value="${esc(entry.meaning)}" /></label>`;
+    html += `<label>Added<input data-vocab-field data-vocab-added type="date" value="${esc(entry.added)}" /></label>`;
+    html += `<label>Last appeared<input data-vocab-field data-vocab-appeared type="date" value="${esc(entry.appeared)}" /></label>`;
+    html += '<label>Confidence<select data-vocab-field data-vocab-confidence>';
+    for (let level = 1; level <= 5; level++) {
+        html += `<option value="${level}"${entry.confidence === level ? " selected" : ""}>${level}</option>`;
+    }
+    html += "</select></label></div>";
+    html += '<div class="vocab-row-actions">';
+    html += `<a class="text-btn" data-vocab-search href="${esc(vocabSearch(entry.word))}" target="_blank" rel="noopener noreferrer">Search</a>`;
+    html += `<button class="text-btn" type="button" data-vocab-remove>${armed ? "Remove?" : "Remove"}</button>`;
+    html += "</div></article>";
+    return html;
+}
+
+function vocabSearch(word) {
+    return "https://www.google.com/search?q=" + encodeURIComponent(word || "");
+}
+
+function vocabEntry(id) {
+    return ((vocab && vocab.words) || []).find((entry) => entry.id === id);
+}
+
+function vocabReady(data) {
+    const count = ((data && data.words) || []).length;
+    return ((data && data.review) || []).length === Math.min(3, count);
+}
+
+function applyVocab(id, next) {
+    for (const list of [vocab && vocab.words, vocab && vocab.review]) {
+        const entry = (list || []).find((item) => item.id === id);
+        if (!entry) continue;
+        entry.word = next.word;
+        entry.meaning = next.meaning;
+        entry.added = next.added;
+        entry.appeared = next.appeared;
+        entry.confidence = next.confidence;
+    }
+}
+
+function commitVocab(id, patch, renderNow) {
+    const entry = vocabEntry(id);
+    if (!entry || !vocab) return;
+    const next = {
+        word: patch.word != null ? String(patch.word) : entry.word,
+        meaning: patch.meaning != null ? String(patch.meaning) : entry.meaning,
+        added: patch.added != null ? String(patch.added) : entry.added,
+        appeared: patch.appeared != null ? String(patch.appeared) : entry.appeared,
+        confidence: patch.confidence != null ? Number(patch.confidence) : entry.confidence
+    };
+    next.word = next.word.trim().replace(/\s+/g, " ");
+    next.meaning = next.meaning.trim().replace(/\s+/g, " ");
+    if (!next.word) {
+        render();
+        refreshStatus("Add a word.", true);
+        return;
+    }
+    if (!next.added || !parseYmd(next.added)) {
+        render();
+        refreshStatus("Use a real date added.", true);
+        return;
+    }
+    if (next.appeared && !parseYmd(next.appeared)) {
+        render();
+        refreshStatus("Use a real last appeared date, or leave it blank.", true);
+        return;
+    }
+    if (!Number.isInteger(next.confidence) || next.confidence < 1 || next.confidence > 5) {
+        render();
+        refreshStatus("Confidence is a number from 1 to 5.", true);
+        return;
+    }
+    if (entry.word === next.word && entry.meaning === next.meaning && entry.added === next.added && entry.appeared === next.appeared && entry.confidence === next.confidence) return;
+    applyVocab(id, next);
+    if (renderNow !== false) render();
+    saveVocab("/api/vocab/" + encodeURIComponent(id), { method: "PUT", body: next });
+}
+
+async function addVocabWord() {
+    const wordInput = document.getElementById("vocab-word");
+    const meaningInput = document.getElementById("vocab-meaning");
+    const confidenceInput = document.getElementById("vocab-confidence");
+    const word = (wordInput ? wordInput.value : vocabDraft.word).trim().replace(/\s+/g, " ");
+    const meaning = (meaningInput ? meaningInput.value : vocabDraft.meaning).trim().replace(/\s+/g, " ");
+    const confidence = Number(confidenceInput ? confidenceInput.value : vocabDraft.confidence) || 1;
+    if (!word) {
+        vocabFormError = "Add a word.";
+        render();
+        return;
+    }
+    vocabFormError = "";
+    try {
+        const data = await saveVocab("/api/vocab", {
+            method: "POST",
+            body: { word, meaning, confidence, added: ymd(new Date()) }
+        });
+        if (!data) return;
+        vocabDraft = { word: "", meaning: "", confidence: "1" };
+        if (!vocabReady(data)) await drawVocab(false);
+        else render();
+    } catch (error) {
+        vocabFormError = error.message || "Could not add that word.";
+        render();
+    }
+}
+
+async function removeVocab(id) {
+    vocabRemove = "";
+    try {
+        const data = await saveVocab("/api/vocab/" + encodeURIComponent(id), { method: "DELETE" });
+        if (data && !vocabReady(data)) await drawVocab(false);
+    } catch (error) {
+        refreshStatus(error.message || "Could not remove that word.", true);
+    }
+}
+
+function drawVocab(fresh) {
+    const day = ymd(new Date());
+    vocabFlight = true;
+    vocabError = "";
+    return saveVocab("/api/vocab/draw", { method: "POST", body: { on: day, fresh: !!fresh } })
+        .finally(() => { vocabFlight = false; });
+}
+
+function refreshVocab() {
+    if (section() !== "vocab") return;
+    if (vocabFlight) return;
+    const day = ymd(new Date());
+    if (vocab && vocabDay === day) return;
+    if (vocabError && !vocab) return;
+    drawVocab(false);
+}
+
+function saveVocab(url, options) {
+    const mine = ++latest;
+    const run = queue.then(() => saveVocabNow(url, options || {}, mine));
+    queue = run.then(() => {}, () => {});
+    return run;
+}
+
+async function saveVocabNow(url, options, mine) {
+    refreshStatus("Saving…");
+    const response = await fetch(url, {
+        method: options.method || "POST",
+        cache: "no-store",
+        headers: {
+            Accept: "application/json",
+            ...(options.body == null ? {} : { "Content-Type": "application/json" })
+        },
+        body: options.body == null ? undefined : JSON.stringify(options.body)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const message = data.error || "Could not save.";
+        refreshStatus(message, true);
+        if (mine === latest && url.indexOf("/api/vocab/draw") >= 0 && !vocab) vocabError = message;
+        throw new Error(message);
+    }
+    if (mine !== latest) return data;
+    vocab = data || { words: [], review: [] };
+    vocab.words = vocab.words || [];
+    vocab.review = vocab.review || [];
+    vocabDay = data.today || ymd(new Date());
+    vocabError = "";
+    vocabFormError = "";
     render();
     refreshStatus();
     return data;

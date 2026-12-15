@@ -1,0 +1,26 @@
+---
+description: After an update, suggest a push to main or feature, then push only after they pick
+alwaysApply: true
+---
+
+# Push after an update
+
+When you finish an update in this repo, suggest where it should go. Do not commit it for this push, and do not push, until they pick.
+
+Suggest **main** when the update is small: one finished change in about five files or fewer, such as a fix or a tight tweak.
+
+Suggest **feature** when the update is large: more than about five files, a new page or flow, or work that still needs trying. A handful of files can still be large when they add a new flow. The branch name is `feature`.
+
+Say which one you suggest, in one or two sentences, and name both choices. Example: "This is a large update, so I would push it to feature. Should I push it there, or to main?" Then wait.
+
+Their answer is the yes to commit this update and push it. Do not ask again.
+
+1. Commit only the files from this update. Leave other uncommitted work unstaged, and say so.
+2. Put that commit on the branch they picked. Check that branch out before the commit when the update is still uncommitted. Create `feature` if they picked it and it does not exist. If the commit is already on another branch, bring it over only with a fast-forward. If that cannot be done, stop and say why. Do not rewrite history.
+3. Push that branch. `git push origin main` for main. `git push -u origin feature` for feature.
+
+Do not force-push. Do not skip hooks. If the push is rejected, stop and say why. A push is not a deploy.
+
+If this repo's published branch is `master` and it has no `main`, say master in place of main.
+
+Copy this rule to `.cursor/rules/git-push.mdc` in a new site repo. The source copy is `D:\Coding\pi_scripts\rules\git-push.mdc`.
