@@ -365,6 +365,7 @@ public sealed partial class BookStore
         doc.Books ??= [];
         doc.Topics ??= [];
         doc.Log ??= [];
+        doc.Sessions ??= [];
         if (doc.Bible is not null && BibleCanon.Normalize(doc.Bible)) changed = true;
 
         foreach (var book in doc.Books)
@@ -457,6 +458,7 @@ public sealed partial class BookStore
         var removed = doc.Log.RemoveAll(mark => string.IsNullOrWhiteSpace(mark.BookId) || !bookIds.Contains(mark.BookId));
         if (removed > 0) changed = true;
         if (NormalizeVocab(doc)) changed = true;
+        if (NormalizeSessions(doc)) changed = true;
 
         foreach (var book in doc.Books)
         {
@@ -751,6 +753,7 @@ public sealed partial class BookStore
             doc.Books ??= [];
             doc.Topics ??= [];
             doc.Log ??= [];
+            doc.Sessions ??= [];
             return doc;
         }
         catch (JsonException ex)
@@ -768,7 +771,8 @@ public sealed partial class BookStore
             UpdatedAt = DateTimeOffset.UtcNow,
             Books = [],
             Topics = [],
-            Log = []
+            Log = [],
+            Sessions = []
         };
         await WriteCoreAsync(created, cancellationToken);
     }

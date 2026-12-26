@@ -11,6 +11,7 @@ const sections = [
     { id: "viewer", label: "Shelf Viewer" },
     { id: "study", label: "Self Study" },
     { id: "bible", label: "Bible" },
+    { id: "sessions", label: "Sessions" },
     { id: "vocab", label: "Vocab Builder" },
     { id: "upload", label: "Upload" }
 ];
@@ -103,6 +104,13 @@ let vocabFlight = false;
 let vocabDraft = { word: "", meaning: "", confidence: "1" };
 let vocabFormError = "";
 let vocabRemove = "";
+let sessions = null;
+let sessionsError = "";
+let sessionsFlight = false;
+let sessionsToken = 0;
+let sessionDraft = emptySessionDraft();
+let sessionFormError = "";
+let sessionRemove = "";
 const layoutToggle = document.getElementById("layout-toggle");
 let layoutExpanded = true;
 let layoutWide = window.innerWidth >= 800;
@@ -197,6 +205,13 @@ app.addEventListener("click", (event) => {
         return;
     }
 
+    if (event.target.closest("[data-retry-sessions]")) {
+        sessions = null;
+        sessionsError = "";
+        refreshSessions();
+        return;
+    }
+
     if (event.target.closest("[data-add]")) {
         openAdd();
         return;
@@ -215,6 +230,12 @@ app.addEventListener("click", (event) => {
 
     if (event.target.closest("[data-import]")) {
         runImport();
+        return;
+    }
+
+    const sessionDelete = event.target.closest("[data-session-remove]");
+    if (sessionDelete) {
+        removeSession(sessionDelete.dataset.sessionRemove);
         return;
     }
 
@@ -634,14 +655,26 @@ topicSheet.addEventListener("close", () => {
 document.querySelector("[data-close-topic]").addEventListener("click", () => topicSheet.close());
 
 app.addEventListener("submit", (event) => {
+    if (event.target.id === "session-add") {
+        event.preventDefault();
+        addSession();
+        return;
+    }
     if (event.target.id !== "vocab-add") return;
     event.preventDefault();
     addVocabWord();
 });
 
+app.addEventListener("change", (event) => {
+    if (event.target.id !== "session-kind") return;
+    sessionDraft = readSessionDraft();
+    sessionDraft.kind = event.target.value === "bible" ? "bible" : "book";
+    render();
+});
+
 function section() {
     const hash = location.hash.replace("#", "");
-    if (hash === "progress" || hash === "viewer" || hash === "study" || hash === "bible" || hash === "vocab" || hash === "upload") return hash;
+    if (hash === "progress" || hash === "viewer" || hash === "study" || hash === "bible" || hash === "sessions" || hash === "vocab" || hash === "upload") return hash;
     return "shelf";
 }
 
@@ -803,6 +836,7 @@ function render() {
     if (section() === "study") refreshStudy();
     if (section() === "bible") refreshBible();
     if (section() === "vocab") refreshVocab();
+    if (section() === "sessions") refreshSessions();
 }
 
 function markup() {
@@ -813,6 +847,7 @@ function markup() {
     if (name === "upload") return uploadMarkup();
     if (name === "bible") return bibleMarkup();
     if (name === "vocab") return vocabMarkup();
+    if (name === "sessions") return sessionsMarkup();
     return shelfMarkup();
 }
 
@@ -2186,6 +2221,220 @@ async function saveVocabNow(url, options, mine) {
     render();
     refreshStatus();
     return data;
+}
+
+function emptySessionDraft() {
+    return {
+        date: ymd(new Date()),
+        kind: "bible",
+        bookId: "",
+        bibleBookId: "mark",
+        passage: "",
+        pages: "",
+        chapter: "",
+        minutes: "30",
+        summary: "",
+        quote: "",
+        question: "",
+        markRead: true
+    };
+}
+
+function sessionsQuery(path) {
+    const tz = -new Date().getTimezoneOffset();
+    const join = path.indexOf("?") >= 0 ? "&" : "?";
+    return path + join + "zone=" + encodeURIComponent(timeZone()) + "&tz=" + encodeURIComponent(String(tz));
+}
+
+function sessionsMarkup() {
+    let html = libraryOpen("sessions");
+    html += '<p class="quiet">Log each reading session: date, passage, minutes, a 3-sentence summary from memory, one quote, and one question. Weeks run Monday through Sunday.</p>';
+    if (sessionsError) {
+        html += `<p class="form-error">${esc(sessionsError)}</p>`;
+        html += '<button class="secondary" type="button" data-retry-sessions>Try again</button>';
+    } else if (!sessions) {
+        html += '<p class="quiet">Loading sessions…</p></div>';
+        return html;
+    } else {
+        html += '<div class="session-stats">';
+        html += stat(String(sessions.streak || 0), "Day streak");
+        html += stat(String(sessions.pagesThisWeek || 0), "Pages this week");
+        html += stat(String(sessions.minutesThisWeek || 0), "Minutes this week");
+        html += stat(String(sessions.sessionsThisWeek || 0), "Sessions this week");
+        html += "</div>";
+        html += sessionFormMarkup();
+        const rows = sessions.sessions || [];
+        if (!rows.length) {
+            html += empty("No sessions yet.", "After you read, close the book and write the summary from memory.");
+        } else {
+            html += '<div class="session-list">';
+            for (const row of rows) html += sessionCard(row);
+            html += "</div>";
+        }
+    }
+    html += "</div>";
+    return html;
+}
+
+function sessionFormMarkup() {
+    const draft = sessionDraft || emptySessionDraft();
+    const books = (sessions && sessions.books) || [];
+    const bibleBooks = (sessions && sessions.bibleBooks) || [];
+    let html = '<form class="session-form" id="session-add">';
+    html += '<div class="split-fields">';
+    html += `<label class="field"><span class="field-label">Date</span><input id="session-date" type="date" value="${esc(draft.date)}" required /></label>`;
+    html += '<label class="field"><span class="field-label">Kind</span><select id="session-kind">';
+    html += `<option value="bible"${draft.kind === "bible" ? " selected" : ""}>Bible</option>`;
+    html += `<option value="book"${draft.kind === "book" ? " selected" : ""}>Great book</option>`;
+    html += "</select></label></div>";
+    if (draft.kind === "book") {
+        html += '<label class="field"><span class="field-label">Book</span><select id="session-book">';
+        html += '<option value="">Pick a book</option>';
+        for (const book of books) {
+            html += `<option value="${esc(book.id)}"${draft.bookId === book.id ? " selected" : ""}>${esc(book.title)}</option>`;
+        }
+        html += "</select></label>";
+        html += `<label class="field"><span class="field-label">Pages this session</span><input id="session-pages" type="number" inputmode="numeric" min="0" max="2000" value="${esc(draft.pages)}" /></label>`;
+    } else {
+        html += '<label class="field"><span class="field-label">Bible book</span><select id="session-bible">';
+        for (const book of bibleBooks) {
+            html += `<option value="${esc(book.id)}"${draft.bibleBookId === book.id ? " selected" : ""}>${esc(book.name)}</option>`;
+        }
+        html += "</select></label>";
+        html += `<label class="field"><span class="field-label">Chapter</span><input id="session-chapter" type="number" inputmode="numeric" min="0" max="150" value="${esc(draft.chapter)}" /></label>`;
+        html += `<label class="check"><input id="session-mark" type="checkbox"${draft.markRead ? " checked" : ""} /><span>Mark this chapter read on the Bible tab</span></label>`;
+    }
+    html += `<label class="field"><span class="field-label">Passage</span><input id="session-passage" maxlength="200" value="${esc(draft.passage)}" placeholder="Optional, such as Mark 1 or pages 12-22" /></label>`;
+    html += `<label class="field"><span class="field-label">Minutes</span><input id="session-minutes" type="number" inputmode="numeric" min="1" max="600" value="${esc(draft.minutes)}" required /></label>`;
+    html += `<label class="field"><span class="field-label">Summary from memory</span><textarea id="session-summary" rows="4" maxlength="4000" required placeholder="Three sentences, written before you check.">${esc(draft.summary)}</textarea></label>`;
+    html += `<label class="field"><span class="field-label">Quote worth keeping</span><textarea id="session-quote" rows="2" maxlength="1000">${esc(draft.quote)}</textarea></label>`;
+    html += `<label class="field"><span class="field-label">Question it raised</span><textarea id="session-question" rows="2" maxlength="1000">${esc(draft.question)}</textarea></label>`;
+    if (sessionFormError) html += `<p class="form-error">${esc(sessionFormError)}</p>`;
+    html += '<div class="toolbar"><button class="primary" type="submit">Save session</button></div>';
+    html += "</form>";
+    return html;
+}
+
+function sessionCard(row) {
+    let html = '<article class="session-card">';
+    html += `<div class="book-top"><h3>${esc(row.passage || row.title)}</h3><span class="meta">${esc(row.date)}</span></div>`;
+    html += `<p class="meta">${esc(row.kind === "bible" ? "Bible" : "Book")} · ${esc(String(row.minutes))} min`;
+    if (row.pages) html += ` · ${esc(String(row.pages))} pages`;
+    if (row.chapter) html += ` · chapter ${esc(String(row.chapter))}`;
+    html += "</p>";
+    html += `<p>${esc(row.summary)}</p>`;
+    if (row.quote) html += `<p class="quiet">Quote: ${esc(row.quote)}</p>`;
+    if (row.question) html += `<p class="quiet">Question: ${esc(row.question)}</p>`;
+    html += `<button class="text-btn" type="button" data-session-remove="${esc(row.id)}">Remove</button>`;
+    html += "</article>";
+    return html;
+}
+
+function readSessionDraft() {
+    const kind = document.getElementById("session-kind");
+    return {
+        date: (document.getElementById("session-date") || {}).value || ymd(new Date()),
+        kind: kind && kind.value === "book" ? "book" : "bible",
+        bookId: (document.getElementById("session-book") || {}).value || "",
+        bibleBookId: (document.getElementById("session-bible") || {}).value || "mark",
+        passage: (document.getElementById("session-passage") || {}).value || "",
+        pages: (document.getElementById("session-pages") || {}).value || "",
+        chapter: (document.getElementById("session-chapter") || {}).value || "",
+        minutes: (document.getElementById("session-minutes") || {}).value || "30",
+        summary: (document.getElementById("session-summary") || {}).value || "",
+        quote: (document.getElementById("session-quote") || {}).value || "",
+        question: (document.getElementById("session-question") || {}).value || "",
+        markRead: !!(document.getElementById("session-mark") || {}).checked
+    };
+}
+
+async function refreshSessions() {
+    if (section() !== "sessions") return;
+    if (sessionsFlight) return;
+    if (sessions && !sessionsError) return;
+    sessionsFlight = true;
+    const token = ++sessionsToken;
+    try {
+        const response = await fetch(sessionsQuery("/api/sessions"), { cache: "no-store", headers: { Accept: "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (token !== sessionsToken) return;
+        if (!response.ok) throw new Error(data.error || "Could not load sessions.");
+        sessions = data;
+        sessions.sessions = sessions.sessions || [];
+        sessions.books = sessions.books || [];
+        sessions.bibleBooks = sessions.bibleBooks || [];
+        sessionsError = "";
+        if (!sessionDraft.date) sessionDraft = emptySessionDraft();
+        if (sessions.today) sessionDraft.date = sessionDraft.date || sessions.today;
+    } catch (error) {
+        if (token !== sessionsToken) return;
+        sessionsError = error.message || "Could not load sessions.";
+    } finally {
+        if (token === sessionsToken) sessionsFlight = false;
+        if (section() === "sessions") render();
+    }
+}
+
+async function addSession() {
+    sessionDraft = readSessionDraft();
+    sessionFormError = "";
+    const body = {
+        date: sessionDraft.date,
+        kind: sessionDraft.kind,
+        bookId: sessionDraft.bookId,
+        bibleBookId: sessionDraft.bibleBookId,
+        passage: sessionDraft.passage,
+        pages: Number(sessionDraft.pages || 0),
+        chapter: Number(sessionDraft.chapter || 0),
+        minutes: Number(sessionDraft.minutes || 0),
+        summary: sessionDraft.summary,
+        quote: sessionDraft.quote,
+        question: sessionDraft.question,
+        markRead: sessionDraft.kind === "bible" && sessionDraft.markRead
+    };
+    try {
+        const response = await fetch(sessionsQuery("/api/sessions"), {
+            method: "POST",
+            cache: "no-store",
+            headers: { Accept: "application/json", "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Could not save.");
+        sessions = data;
+        sessionDraft = emptySessionDraft();
+        if (sessions.today) sessionDraft.date = sessions.today;
+        bible = null;
+        render();
+        refreshStatus();
+    } catch (error) {
+        sessionFormError = error.message || "Could not save.";
+        render();
+    }
+}
+
+async function removeSession(id) {
+    if (!id) return;
+    if (sessionRemove !== id) {
+        sessionRemove = id;
+        refreshStatus("Press Remove again to delete that session.");
+        return;
+    }
+    sessionRemove = "";
+    try {
+        const response = await fetch(sessionsQuery("/api/sessions/" + encodeURIComponent(id)), {
+            method: "DELETE",
+            cache: "no-store",
+            headers: { Accept: "application/json" }
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Could not save.");
+        sessions = data;
+        render();
+        refreshStatus();
+    } catch (error) {
+        refreshStatus(error.message || "Could not save.", true);
+    }
 }
 
 async function boot() {

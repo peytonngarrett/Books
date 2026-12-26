@@ -1,9 +1,13 @@
 {
   "id": "books",
   "name": "Books",
-  "summary": "A shelf for books you want, are reading, and have finished, plus a Bible reading tracker and a vocab reminder. Track pages, bookcases, progress over time, self-study goals, Bible chapters, and words with a confidence level.",
+  "summary": "A shelf for books you want, are reading, and have finished, plus a Bible reading tracker, a reading session log, and a vocab reminder. Track pages, bookcases, progress over time, self-study goals, Bible chapters, daily sessions, and words with a confidence level.",
   "port": 8084,
   "changelog": [
+    {
+      "date": "2026-12-26",
+      "summary": "A Sessions tab logs each reading day, with a summary from memory, a quote, a question, and the streak."
+    },
     {
       "date": "2026-12-26",
       "summary": "Bible Progress can show a compact table of the books, with the chapter, notes, and study on one line. Cards are still there if you want them."

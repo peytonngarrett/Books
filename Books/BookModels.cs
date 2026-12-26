@@ -13,6 +13,84 @@ public sealed class ShelfDocument
     public List<PageMark> Log { get; set; } = [];
     public BibleDocument? Bible { get; set; }
     public VocabDocument? Vocab { get; set; }
+    public List<ReadingSession> Sessions { get; set; } = [];
+}
+
+public sealed class ReadingSession
+{
+    public string Id { get; set; } = "";
+    public string Date { get; set; } = "";
+    public string Kind { get; set; } = "book";
+    public string BookId { get; set; } = "";
+    public string BibleBookId { get; set; } = "";
+    public string Passage { get; set; } = "";
+    public int Pages { get; set; }
+    public int Chapter { get; set; }
+    public int Minutes { get; set; }
+    public string Summary { get; set; } = "";
+    public string Quote { get; set; } = "";
+    public string Question { get; set; } = "";
+    public bool MarkRead { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class SessionBody
+{
+    public string? Date { get; set; }
+    public string? Kind { get; set; }
+    public string? BookId { get; set; }
+    public string? BibleBookId { get; set; }
+    public string? Passage { get; set; }
+    public int Pages { get; set; }
+    public int Chapter { get; set; }
+    public int Minutes { get; set; }
+    public string? Summary { get; set; }
+    public string? Quote { get; set; }
+    public string? Question { get; set; }
+    public bool MarkRead { get; set; }
+}
+
+public sealed class SessionView
+{
+    public string Today { get; set; } = "";
+    public int Streak { get; set; }
+    public int PagesThisWeek { get; set; }
+    public int MinutesThisWeek { get; set; }
+    public int SessionsThisWeek { get; set; }
+    public List<SessionItemView> Sessions { get; set; } = [];
+    public List<SessionBookChoice> Books { get; set; } = [];
+    public List<SessionBibleChoice> BibleBooks { get; set; } = [];
+}
+
+public sealed class SessionItemView
+{
+    public string Id { get; set; } = "";
+    public string Date { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string BookId { get; set; } = "";
+    public string BibleBookId { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Passage { get; set; } = "";
+    public int Pages { get; set; }
+    public int Chapter { get; set; }
+    public int Minutes { get; set; }
+    public string Summary { get; set; } = "";
+    public string Quote { get; set; } = "";
+    public string Question { get; set; } = "";
+    public bool MarkRead { get; set; }
+}
+
+public sealed class SessionBookChoice
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+}
+
+public sealed class SessionBibleChoice
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int Chapters { get; set; }
 }
 
 public sealed class Book

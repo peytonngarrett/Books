@@ -142,6 +142,29 @@ app.MapPut("/api/bible/{id}", async (string id, BibleBookBody? body, string? zon
     return await Work(() => books.SaveBibleBookAsync(id, body, zone, tz, cancellationToken));
 });
 
+app.MapGet("/api/sessions", (string? zone, int? tz, BookStore books, CancellationToken cancellationToken) =>
+    Work(() => books.ListSessionsAsync(zone, tz, cancellationToken)));
+
+app.MapPost("/api/sessions", async (SessionBody? body, string? zone, int? tz, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    if (body is null) return EmptyBody();
+    return await Work(() => books.AddSessionAsync(body, zone, tz, cancellationToken));
+});
+
+app.MapPut("/api/sessions/{id}", async (string id, SessionBody? body, string? zone, int? tz, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    if (body is null) return EmptyBody();
+    return await Work(() => books.UpdateSessionAsync(id, body, zone, tz, cancellationToken));
+});
+
+app.MapDelete("/api/sessions/{id}", async (string id, string? zone, int? tz, BookStore books, HttpRequest request, CancellationToken cancellationToken) =>
+{
+    if (!SameOrigin(request)) return Forbidden();
+    return await Work(() => books.DeleteSessionAsync(id, zone, tz, cancellationToken));
+});
+
 app.MapGet("/api/vocab", (string? on, BookStore books, CancellationToken cancellationToken) =>
     Work(() => books.ListVocabAsync(on, cancellationToken)));
 
