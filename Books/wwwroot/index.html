@@ -16,7 +16,13 @@
         <header class="app-header">
             <div class="header-bar">
                 <a class="brand" href="/">Books</a>
-                <p class="sync" id="status" aria-live="polite">Loading…</p>
+                <div class="header-tools">
+                    <div class="view-toggle" id="layout-toggle" role="group" aria-label="Layout" hidden>
+                        <button type="button" data-layout="compact">Compact</button>
+                        <button type="button" data-layout="expand">Expand</button>
+                    </div>
+                    <p class="sync" id="status" aria-live="polite">Loading…</p>
+                </div>
             </div>
             <nav class="tabs" id="tabs" aria-label="Sections"></nav>
         </header>

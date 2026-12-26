@@ -87,6 +87,13 @@ let bible = null;
 let bibleError = "";
 let biblePane = "overview";
 let bibleTestament = "all";
+let bibleProgressView = "table";
+try {
+    const savedBibleView = localStorage.getItem("books-bible-progress");
+    if (savedBibleView === "cards" || savedBibleView === "table") bibleProgressView = savedBibleView;
+} catch {
+    bibleProgressView = "table";
+}
 let bibleFlight = false;
 let bibleToken = 0;
 let vocab = null;
@@ -96,11 +103,65 @@ let vocabFlight = false;
 let vocabDraft = { word: "", meaning: "", confidence: "1" };
 let vocabFormError = "";
 let vocabRemove = "";
+const layoutToggle = document.getElementById("layout-toggle");
+let layoutExpanded = true;
+let layoutWide = window.innerWidth >= 800;
+try {
+    const savedLayout = localStorage.getItem("books-layout");
+    if (savedLayout === "compact") layoutExpanded = false;
+    else if (savedLayout === "expand") layoutExpanded = true;
+} catch {
+    layoutExpanded = true;
+}
 
 window.addEventListener("hashchange", () => {
     keepScroll = false;
     render();
 });
+
+window.addEventListener("resize", () => {
+    const wide = window.innerWidth >= 800;
+    if (wide === layoutWide) return;
+    layoutWide = wide;
+    render();
+});
+
+if (layoutToggle) {
+    layoutToggle.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-layout]");
+        if (!button) return;
+        const next = button.dataset.layout === "expand";
+        if (next === layoutExpanded) return;
+        layoutExpanded = next;
+        try {
+            localStorage.setItem("books-layout", next ? "expand" : "compact");
+        } catch {
+            // The choice still applies until the page is reloaded.
+        }
+        render();
+        layoutToggle.querySelector('[data-layout="' + button.dataset.layout + '"]')?.focus();
+    });
+}
+
+function useExpanded() {
+    return layoutExpanded && window.innerWidth >= 800;
+}
+
+function libraryOpen(extra) {
+    const bits = ["library"];
+    if (extra) bits.push(extra);
+    if (useExpanded()) bits.push("is-expanded");
+    return '<div class="' + bits.join(" ") + '">';
+}
+
+function syncLayoutToggle() {
+    if (!layoutToggle) return;
+    layoutToggle.hidden = window.innerWidth < 800;
+    for (const button of layoutToggle.querySelectorAll("[data-layout]")) {
+        const on = (button.dataset.layout === "expand") === layoutExpanded;
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+}
 
 tabs.addEventListener("click", (event) => {
     const tab = event.target.closest("[data-section]");
@@ -187,6 +248,20 @@ app.addEventListener("click", (event) => {
     const bibleTestamentButton = event.target.closest("[data-bible-testament]");
     if (bibleTestamentButton) {
         bibleTestament = bibleTestamentButton.dataset.bibleTestament;
+        render();
+        return;
+    }
+
+    const bibleViewButton = event.target.closest("[data-bible-view]");
+    if (bibleViewButton) {
+        const next = bibleViewButton.dataset.bibleView === "cards" ? "cards" : "table";
+        if (next === bibleProgressView) return;
+        bibleProgressView = next;
+        try {
+            localStorage.setItem("books-bible-progress", next);
+        } catch {
+            // The choice still applies until the page is reloaded.
+        }
         render();
         return;
     }
@@ -716,6 +791,7 @@ function render() {
         const on = item.id === section();
         return `<button class="tab${on ? " active" : ""}" type="button" data-section="${item.id}" aria-selected="${on ? "true" : "false"}">${esc(item.label)}</button>`;
     }).join("");
+    syncLayoutToggle();
     app.innerHTML = markup();
     const box = document.getElementById("csv-text");
     if (box) box.value = csvDraft;
@@ -743,23 +819,27 @@ function markup() {
 function shelfMarkup() {
     const books = shelf.books || [];
     const filter = currentFilter();
-    let html = '<div class="library">';
+    let html = libraryOpen();
     html += '<div class="toolbar"><button class="primary" type="button" data-add>Add a book</button></div>';
     html += chips(filter);
     if (books.length === 0) {
         html += empty("The shelf is empty.", "Add a book, then keep the page you are on.");
     } else {
         const groups = filter === "all" ? statuses.map((item) => item.id) : [filter];
+        const present = groups.filter((status) => books.some((book) => book.status === status));
         let any = false;
+        html += '<div class="shelf-board">';
         for (const status of groups) {
             const group = books.filter((book) => book.status === status);
             if (group.length === 0) continue;
             any = true;
-            html += `<section class="group ${esc(status)}">`;
+            const solo = present.length === 1 ? " is-solo" : "";
+            html += `<section class="group ${esc(status)}${solo}">`;
             html += `<div class="group-head"><h2>${esc(labelFor(status))}</h2><span class="group-count">${group.length}</span></div>`;
             for (const book of group) html += card(book);
             html += "</section>";
         }
+        html += "</div>";
         if (!any) html += empty("Nothing in " + labelFor(filter) + ".", "Books you move here will show up in this list.");
     }
     html += "</div>";
@@ -825,7 +905,9 @@ function progressMarkup() {
     const books = shelf.books || [];
     const lib = library(books);
     const [from, to] = bounds();
-    let html = '<div class="library wide">';
+    let html = libraryOpen("wide");
+    html += '<div class="progress-board">';
+    html += '<div class="progress-shelf">';
     html += '<div class="block-head"><h2>On the shelf</h2></div>';
     html += '<div class="stats">';
     html += stat(num(lib.total), "Books");
@@ -854,6 +936,8 @@ function progressMarkup() {
             html += "</div>";
         }
     }
+    html += "</div>";
+    html += '<div class="progress-time">';
     html += '<div class="block-head"><h2>Over time</h2></div>';
     html += '<p class="quiet">Pages turned counts how far you moved forward in a book. Adding a book records where you already are, and that does not land on the chart.</p>';
     html += '<div class="chips" role="tablist" aria-label="Date range">';
@@ -876,7 +960,7 @@ function progressMarkup() {
     } else {
         html += activityMarkup(stats);
     }
-    html += "</div>";
+    html += "</div></div></div>";
     return html;
 }
 
@@ -1004,7 +1088,7 @@ function niceMax(value) {
 
 function viewerMarkup() {
     const books = shelf.books || [];
-    let html = '<div class="library wide">';
+    let html = libraryOpen("wide");
     html += '<p class="quiet">Shelf 0 is the top. Position 0 is the far left. Tap a book to edit it.</p>';
     if (!books.length) {
         html += empty("Nothing on a bookcase yet.", "Add a book, then give it a bookcase or mark it as an e-reader.");
@@ -1012,10 +1096,11 @@ function viewerMarkup() {
         return html;
     }
     const layout = shelfGroups(books);
+    html += '<div class="viewer-board">';
     for (const item of layout.cases) html += bookcase(item);
     if (layout.ereader.length) html += reader(layout.ereader);
     if (layout.loose.length) html += loose(layout.loose);
-    html += "</div>";
+    html += "</div></div>";
     return html;
 }
 
@@ -1132,7 +1217,7 @@ function loose(books) {
 
 function studyMarkup() {
     const topics = shelf.topics || [];
-    let html = '<div class="library study">';
+    let html = libraryOpen("study");
     html += '<div class="toolbar"><button class="primary" type="button" data-add-topic>Add a topic</button></div>';
     html += '<p class="quiet">Goals count pages turned in the books tagged to that topic. Weeks run Monday through Sunday.</p>';
     if (studyStats) {
@@ -1142,6 +1227,7 @@ function studyMarkup() {
     if (!topics.length) {
         html += empty("No study topics yet.", "Add a topic, set a weekly or monthly page goal, and tag a book.");
     }
+    html += '<div class="study-board">';
     for (const topic of topics) {
         const weekRead = studyStats ? turnedFor(studyStats.week, topic.id) : null;
         const monthRead = studyStats ? turnedFor(studyStats.month, topic.id) : null;
@@ -1150,10 +1236,12 @@ function studyMarkup() {
         html += `<h3>${esc(topic.name)}</h3>`;
         html += `<p class="meta">${topic.books === 1 ? "1 book" : topic.books + " books"}</p>`;
         html += '</div><button class="text-btn" type="button" data-topic="' + esc(topic.id) + '">Edit</button></div>';
-        html += '<div class="block-head"><h2>This week</h2></div>';
+        html += '<div class="topic-goals">';
+        html += '<div><div class="block-head"><h2>This week</h2></div>';
         html += goalList((topic.goals || []).filter((goal) => goal.period === "week"), weekRead, "No weekly goal yet.");
-        html += '<div class="block-head"><h2>This month</h2></div>';
+        html += '</div><div><div class="block-head"><h2>This month</h2></div>';
         html += goalList((topic.goals || []).filter((goal) => goal.period === "month"), monthRead, "No monthly goal yet.");
+        html += "</div></div>";
         const tagged = (shelf.books || []).filter((book) => book.topicId === topic.id);
         if (tagged.length) {
             html += '<p class="tagged">';
@@ -1162,7 +1250,7 @@ function studyMarkup() {
         }
         html += "</article>";
     }
-    html += "</div>";
+    html += "</div></div>";
     return html;
 }
 
@@ -1187,7 +1275,9 @@ function turnedFor(list, id) {
 }
 
 function uploadMarkup() {
-    let html = '<div class="library wide">';
+    let html = libraryOpen("wide");
+    html += '<div class="upload-board">';
+    html += '<div class="upload-csv">';
     html += '<div class="block-head"><h2>Upload</h2></div>';
     html += '<p class="quiet">Bring books in from a spreadsheet. The first row is the header. A row updates a book when the title and author match one already on the shelf.</p>';
     html += '<div class="upload-row">';
@@ -1202,11 +1292,13 @@ function uploadMarkup() {
         for (const error of importErrors) html += `<li>${esc(error)}</li>`;
         html += "</ul>";
     }
+    html += "</div>";
+    html += '<div class="upload-prompt">';
     html += '<div class="block-head"><h2>AI prompt</h2></div>';
     html += '<p class="quiet">Copy this into an AI, then tell it which books to include. It should answer with a CSV in this shape.</p>';
     html += '<div class="toolbar"><button class="secondary" type="button" data-copy-prompt>Copy AI prompt</button></div>';
     html += '<textarea id="prompt-text" class="prompt-box" readonly spellcheck="false"></textarea>';
-    html += "</div>";
+    html += "</div></div></div>";
     return html;
 }
 
@@ -1339,7 +1431,8 @@ function showTopicError(message) {
 }
 
 function bibleMarkup() {
-    let html = '<div class="library bible">';
+    const table = biblePane === "progress" && bibleProgressView === "table" ? " bible-table" : "";
+    let html = libraryOpen("bible" + table);
     html += '<div class="chips" role="tablist" aria-label="Bible">';
     html += bibleChip("data-bible-pane", "overview", "Overview", biblePane === "overview");
     html += bibleChip("data-bible-pane", "progress", "Progress", biblePane === "progress");
@@ -1364,7 +1457,9 @@ function bibleChip(attr, id, label, active) {
 
 function bibleOverviewMarkup() {
     const pace = paceStat(bible);
-    let html = `<p class="lead-copy">${num(bible.bookCount)} books and ${num(bible.chapters)} chapters. Set the day you start counting and how many chapters you want each day. Chapters in Starting were already read, so they stay out of the pace.</p>`;
+    let html = '<div class="bible-board">';
+    html += '<div class="bible-setup">';
+    html += `<p class="lead-copy">${num(bible.bookCount)} books and ${num(bible.chapters)} chapters. Set the day you start counting and how many chapters you want each day. Chapters in Starting were already read, so they stay out of the pace.</p>`;
     html += '<div class="split-fields">';
     html += `<label class="field"><span class="field-label">Start date</span><input id="bible-start" data-bible-field type="date" value="${esc(bible.start || "")}" /></label>`;
     html += `<label class="field"><span class="field-label">Chapters a day</span><input id="bible-pace" data-bible-field type="number" inputmode="numeric" min="1" max="100" value="${bible.pace}" /></label>`;
@@ -1379,24 +1474,31 @@ function bibleOverviewMarkup() {
     html += stat(num(bible.bookCount), "Books");
     html += stat(num(bible.booksRemaining), "Books remaining");
     html += stat(bible.percent + "%", "Completion");
-    html += "</div>";
+    html += "</div></div>";
+    html += '<div class="bible-bars">';
     html += barBlock("Reading progress", bible.percent, "", bible.remaining < bible.chapters);
     html += '<div class="split-bars">';
     html += barBlock("Notes taken", bible.notesPercent, bible.notes + " of " + bible.bookCount);
     html += barBlock("Study done", bible.studyPercent, bible.study + " of " + bible.bookCount);
-    html += "</div>";
+    html += "</div></div></div>";
     return html;
 }
 
 function bibleProgressMarkup() {
     const books = bible.books || [];
     let html = `<p class="quiet">${esc(bible.percent + "% · " + num(bible.remaining) + " chapters left · " + num(bible.booksRemaining) + " books left")}</p>`;
+    html += '<div class="bible-progress-tools">';
     html += '<div class="chips" role="tablist" aria-label="Testament">';
     html += bibleChip("data-bible-testament", "all", "All", bibleTestament === "all");
     html += bibleChip("data-bible-testament", "old", "Old Testament", bibleTestament === "old");
     html += bibleChip("data-bible-testament", "new", "New Testament", bibleTestament === "new");
     html += "</div>";
+    html += '<div class="chips" role="tablist" aria-label="Progress view">';
+    html += bibleChip("data-bible-view", "table", "Table", bibleProgressView === "table");
+    html += bibleChip("data-bible-view", "cards", "Cards", bibleProgressView === "cards");
+    html += "</div></div>";
     const groups = bibleTestament === "all" ? ["old", "new"] : [bibleTestament];
+    html += bibleProgressView === "table" ? '<div class="scripture-tables">' : "";
     for (const testament of groups) {
         const group = books.filter((book) => book.testament === testament);
         if (group.length === 0) continue;
@@ -1404,9 +1506,42 @@ function bibleProgressMarkup() {
         const current = group.reduce((sum, book) => sum + book.current, 0);
         html += '<section class="group">';
         html += `<div class="group-head"><h2>${testament === "old" ? "Old Testament" : "New Testament"}</h2><span class="group-count">${num(current)} / ${num(chapters)}</span></div>`;
-        for (const book of group) html += scriptureCard(book);
+        if (bibleProgressView === "table") html += scriptureTable(group);
+        else for (const book of group) html += scriptureCard(book);
         html += "</section>";
     }
+    if (bibleProgressView === "table") html += "</div>";
+    return html;
+}
+
+function scriptureTable(books) {
+    let html = '<div class="table-wrap scripture-table"><table class="data"><caption class="sr">Bible reading progress</caption><thead><tr>';
+    html += "<th>Book</th><th>Chapter</th><th class=\"num\">%</th><th class=\"num\">Start</th><th class=\"num\">Reads</th><th>Notes</th><th>Study</th><th>Links</th>";
+    html += "</tr></thead><tbody>";
+    for (const book of books) html += scriptureRow(book);
+    html += "</tbody></table></div>";
+    return html;
+}
+
+function scriptureRow(book) {
+    const done = book.percent >= 100 ? " is-done" : "";
+    let html = `<tr class="scripture${done}" data-bible="${esc(book.id)}">`;
+    html += `<td class="scripture-name">${esc(book.name)}</td>`;
+    html += '<td><div class="scripture-step">';
+    html += '<button class="step" type="button" data-bible-step="-1" aria-label="Previous chapter in ' + esc(book.name) + '">−</button>';
+    html += `<label><span class="sr">Current chapter in ${esc(book.name)}</span><input data-bible-current data-bible-field type="number" inputmode="numeric" min="0" max="${book.chapters}" value="${book.current}" /></label>`;
+    html += `<span class="of">of ${book.chapters}</span>`;
+    html += '<button class="step" type="button" data-bible-step="1" aria-label="Next chapter in ' + esc(book.name) + '">+</button>';
+    html += "</div></td>";
+    html += `<td class="num pct">${book.percent}%</td>`;
+    html += `<td class="num"><label><span class="sr">Starting chapter in ${esc(book.name)}</span><input data-bible-starting data-bible-field type="number" inputmode="numeric" min="0" max="${book.chapters}" value="${book.starting}" /></label></td>`;
+    html += `<td class="num"><label><span class="sr">Times read ${esc(book.name)}</span><input data-bible-reads data-bible-field type="number" inputmode="numeric" min="0" max="99" value="${book.reads}" /></label></td>`;
+    html += `<td class="scripture-check"><label class="check"><input data-bible-notes type="checkbox"${book.notes ? " checked" : ""} /><span class="sr">Notes for ${esc(book.name)}</span></label></td>`;
+    html += `<td class="scripture-check"><label class="check"><input data-bible-study type="checkbox"${book.study ? " checked" : ""} /><span class="sr">Study for ${esc(book.name)}</span></label></td>`;
+    html += '<td class="scripture-links">';
+    html += `<a href="${esc(book.readUrl)}" target="_blank" rel="noopener noreferrer">Read</a>`;
+    html += `<a href="${esc(book.studyUrl)}" target="_blank" rel="noopener noreferrer">Commentary</a>`;
+    html += "</td></tr>";
     return html;
 }
 
@@ -1803,7 +1938,7 @@ async function sendNow(url, options, mine) {
 function vocabMarkup() {
     const words = (vocab && vocab.words) || [];
     const review = (vocab && vocab.review) || [];
-    let html = '<div class="library vocab">';
+    let html = libraryOpen("vocab");
     if (vocabError && !vocab) {
         html += `<p class="form-error">${esc(vocabError)}</p>`;
         html += '<button class="secondary" type="button" data-vocab-retry>Try again</button>';
@@ -1816,13 +1951,19 @@ function vocabMarkup() {
             ? "These are all the words so far. Add more and the reminder will pick three."
             : "Three words to refresh. Confidence runs from 1 (new) to 5 (familiar). A higher number shows up less often.";
         html += `<p class="lead-copy">${line}</p>`;
+        html += '<div class="vocab-review">';
         for (const entry of review) html += vocabCard(entry);
+        html += "</div>";
         if (words.length > 3) html += '<button class="secondary vocab-next" type="button" data-vocab-next>New words</button>';
     }
     if (vocab) {
+        html += '<div class="vocab-board">';
+        html += '<div class="vocab-side">';
         html += '<div class="group-head"><h2>Add a word</h2></div>';
         html += vocabAddMarkup();
+        html += "</div>";
         if (words.length) html += vocabListMarkup(words);
+        html += "</div>";
     }
     html += "</div>";
     return html;

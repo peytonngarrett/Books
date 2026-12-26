@@ -5,6 +5,14 @@
   "port": 8084,
   "changelog": [
     {
+      "date": "2026-12-26",
+      "summary": "Bible Progress can show a compact table of the books, with the chapter, notes, and study on one line. Cards are still there if you want them."
+    },
+    {
+      "date": "2026-12-25",
+      "summary": "A wide screen can Expand the layout so more of the shelf, Bible, and other tabs fit without scrolling. Compact and the phone layout stay as they were."
+    },
+    {
       "date": "2026-12-15",
       "summary": "A Vocab Builder tab reminds you of three words, with familiar ones showing up less often, and keeps the full list underneath."
     },
